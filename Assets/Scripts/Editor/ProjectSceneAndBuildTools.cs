@@ -1,5 +1,6 @@
 using System;
 using System.IO;
+using System.Reflection;
 using UnityEditor;
 using UnityEditor.Build.Reporting;
 using UnityEditor.SceneManagement;
@@ -7,21 +8,62 @@ using UnityEngine;
 
 namespace JiangeTD.Editor
 {
+    [InitializeOnLoad]
     public static class ProjectSceneAndBuildTools
     {
         private const string MainScenePath = "Assets/Scenes/JiangeBattleScene.unity";
 
-        [MenuItem("JiangeTD/1. Configure Assets & Generate Main Scene")]
+        static ProjectSceneAndBuildTools()
+        {
+            EditorApplication.delayCall += () =>
+            {
+                GameBootstrapper.ApplyUltraHdRenderQuality();
+                ConfigureResourceImporters();
+                ResetEditorGameViewScaleToNative1x();
+            };
+        }
+
+        [MenuItem("JiangeTD/1. Configure HD Assets & Generate Main Scene")]
         public static void ConfigureAssetsAndCreateScene()
         {
+            GameBootstrapper.ApplyUltraHdRenderQuality();
             ConfigureResourceImporters();
             CreateAndSaveMainScene();
             AssetDatabase.SaveAssets();
             AssetDatabase.Refresh();
-            Debug.Log("=== [JiangeTD] Main Scene & Asset Importers Configured Successfully ===");
+            ResetEditorGameViewScaleToNative1x();
+            Debug.Log("=== [JiangeTD] HD Assets, 8x MSAA & Main Scene Configured Successfully ===");
         }
 
-        [MenuItem("JiangeTD/2. Build Windows Standalone Executable")]
+        [MenuItem("JiangeTD/2. Reset Game View To Native 1.0x HD Sharpness")]
+        public static void ResetEditorGameViewScaleToNative1x()
+        {
+            if (Application.isBatchMode) return;
+            try
+            {
+                Type gvType = typeof(UnityEditor.Editor).Assembly.GetType("UnityEditor.GameView");
+                if (gvType == null) return;
+                var views = Resources.FindObjectsOfTypeAll(gvType);
+                MethodInfo snapZoom = gvType.GetMethod("SnapZoom", BindingFlags.Instance | BindingFlags.NonPublic | BindingFlags.Public);
+                FieldInfo lowResField = gvType.GetField("m_LowResolutionForAspectRatios", BindingFlags.Instance | BindingFlags.NonPublic);
+
+                foreach (var v in views)
+                {
+                    if (lowResField != null && lowResField.GetValue(v) is bool[] arr)
+                    {
+                        for (int i = 0; i < arr.Length; i++) arr[i] = false;
+                    }
+                    snapZoom?.Invoke(v, new object[] { 1.0f });
+                    (v as EditorWindow)?.Repaint();
+                }
+            }
+            catch
+            {
+                // Ignore internal reflection differences across minor Editor builds
+            }
+        }
+
+        [MenuItem("JiangeTD/3. Build Windows Standalone Executable")]
         public static void BuildWindowsStandalone()
         {
             ConfigureAssetsAndCreateScene();
@@ -34,12 +76,11 @@ namespace JiangeTD.Editor
             PlayerSettings.companyName = "ThreeKingdomsStudio";
             PlayerSettings.productName = "剑阁风云：三国战略塔防";
             PlayerSettings.fullScreenMode = FullScreenMode.Windowed;
-            PlayerSettings.defaultScreenWidth = 1600;
-            PlayerSettings.defaultScreenHeight = 900;
+            PlayerSettings.defaultScreenWidth = 1920;
+            PlayerSettings.defaultScreenHeight = 1080;
             PlayerSettings.resizableWindow = true;
             PlayerSettings.runInBackground = true;
 
-            // Ensure Built-in shaders used dynamically at runtime are always included in standalone builds
             EnsureAlwaysIncludedShaders();
 
             var buildOptions = new BuildPlayerOptions
@@ -59,20 +100,52 @@ namespace JiangeTD.Editor
             Debug.Log($"=== [JiangeTD] Windows Standalone Build Succeeded: {exePath} ({report.summary.totalSize} bytes) ===");
         }
 
-        private static void ConfigureResourceImporters()
+        public static void ConfigureResourceImporters()
         {
-            string[] guids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Resources/Portraits", "Assets/Resources/Textures" });
-            foreach (var guid in guids)
+            // 1. Uncompressed, Non-Power-Of-Two native 512x720 General Portraits & Faction Banners (ZERO DXT/NPOT blur!)
+            string[] portraitGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Resources/Portraits" });
+            foreach (var guid in portraitGuids)
             {
                 string path = AssetDatabase.GUIDToAssetPath(guid);
                 var ti = AssetImporter.GetAtPath(path) as TextureImporter;
-                if (ti != null)
+                if (ti == null) continue;
+                bool dirty = false;
+                if (ti.npotScale != TextureImporterNPOTScale.None) { ti.npotScale = TextureImporterNPOTScale.None; dirty = true; }
+                if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+                if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
+                if (ti.filterMode != FilterMode.Bilinear) { ti.filterMode = FilterMode.Bilinear; dirty = true; }
+                if (ti.maxTextureSize < 2048) { ti.maxTextureSize = 2048; dirty = true; }
+                if (dirty) ti.SaveAndReimport();
+            }
+
+            // 2. High-Aniso Uncompressed Terrain, Brick, Roof Tile & Banner Textures
+            string[] texGuids = AssetDatabase.FindAssets("t:Texture2D", new[] { "Assets/Resources/Textures" });
+            foreach (var guid in texGuids)
+            {
+                string path = AssetDatabase.GUIDToAssetPath(guid);
+                var ti = AssetImporter.GetAtPath(path) as TextureImporter;
+                if (ti == null) continue;
+                bool isTiled3D = path.Contains("tex_");
+                bool dirty = false;
+
+                if (ti.npotScale != TextureImporterNPOTScale.None) { ti.npotScale = TextureImporterNPOTScale.None; dirty = true; }
+                if (ti.textureCompression != TextureImporterCompression.Uncompressed) { ti.textureCompression = TextureImporterCompression.Uncompressed; dirty = true; }
+                if (ti.maxTextureSize < 2048) { ti.maxTextureSize = 2048; dirty = true; }
+
+                if (isTiled3D)
                 {
-                    bool dirty = false;
+                    if (!ti.mipmapEnabled) { ti.mipmapEnabled = true; dirty = true; }
+                    if (ti.filterMode != FilterMode.Trilinear) { ti.filterMode = FilterMode.Trilinear; dirty = true; }
+                    if (ti.anisoLevel != 8) { ti.anisoLevel = 8; dirty = true; }
+                    if (ti.wrapMode != TextureWrapMode.Repeat) { ti.wrapMode = TextureWrapMode.Repeat; dirty = true; }
+                }
+                else
+                {
                     if (!ti.alphaIsTransparency) { ti.alphaIsTransparency = true; dirty = true; }
                     if (ti.mipmapEnabled) { ti.mipmapEnabled = false; dirty = true; }
-                    if (dirty) ti.SaveAndReimport();
                 }
+
+                if (dirty) ti.SaveAndReimport();
             }
         }
 
@@ -81,27 +154,35 @@ namespace JiangeTD.Editor
             Directory.CreateDirectory(Path.Combine(Application.dataPath, "Scenes"));
             var scene = EditorSceneManager.NewScene(NewSceneSetup.EmptyScene, NewSceneMode.Single);
 
-            // Main Camera
             var camGo = new GameObject("MainBattleCamera");
             camGo.tag = "MainCamera";
             var cam = camGo.AddComponent<Camera>();
             cam.clearFlags = CameraClearFlags.SolidColor;
-            cam.backgroundColor = new Color(0.08f, 0.09f, 0.11f, 1f);
+            cam.backgroundColor = new Color(0.11f, 0.12f, 0.14f, 1f);
+            cam.allowMSAA = true;
+            cam.allowHDR = true;
             cam.fieldOfView = 44f;
             camGo.AddComponent<AudioListener>();
             camGo.transform.position = new Vector3(-4.0f, 24.5f, -25.0f);
             camGo.transform.rotation = Quaternion.Euler(45f, 0f, 0f);
 
-            // Directional War Sunlight
             var lightGo = new GameObject("DirectionalWarSunLight");
             var light = lightGo.AddComponent<Light>();
             light.type = LightType.Directional;
-            light.color = new Color(1.0f, 0.92f, 0.80f, 1f);
-            light.intensity = 1.25f;
+            light.color = new Color(1.0f, 0.93f, 0.82f, 1f);
+            light.intensity = 1.32f;
             light.shadows = LightShadows.Soft;
-            lightGo.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
+            light.shadowStrength = 0.72f;
+            lightGo.transform.rotation = Quaternion.Euler(48f, -34f, 0f);
 
-            // Game Root Bootstrapper
+            var rimGo = new GameObject("CoolRimFillLight");
+            var rim = rimGo.AddComponent<Light>();
+            rim.type = LightType.Directional;
+            rim.color = new Color(0.58f, 0.68f, 0.85f, 1f);
+            rim.intensity = 0.38f;
+            rim.shadows = LightShadows.None;
+            rimGo.transform.rotation = Quaternion.Euler(32f, 145f, 0f);
+
             var rootGo = new GameObject("JiangeGameBootstrapper");
             rootGo.AddComponent<GameBootstrapper>();
 

@@ -170,7 +170,7 @@ def build_terrain():
 
     all_platforms = mountain_ambush_platforms + jiange_ambush_platforms
 
-    nx, ny = 176, 84
+    nx, ny = 264, 132
     x_min, x_max = -42.0, 42.0
     y_min, y_max = -18.0, 18.0
 
@@ -257,6 +257,15 @@ def build_terrain():
     mesh = bpy.data.meshes.new("JiangeTerrainMesh")
     mesh.from_pydata(verts, [], faces)
     mesh.update()
+
+    # Add tiled world-space UV coordinates & Smooth Shading so HD textures render crisp without faceted sawtooth triangles!
+    uv_layer = mesh.uv_layers.new(name="UVMap")
+    for poly in mesh.polygons:
+        poly.use_smooth = True
+        for loop_idx in poly.loop_indices:
+            v_idx = mesh.loops[loop_idx].vertex_index
+            vx, vy, vz = verts[v_idx]
+            uv_layer.data[loop_idx].uv = ((vx + 42.0) * 0.22, (vy + 18.0) * 0.22 + vz * 0.12)
 
     terrain_obj = bpy.data.objects.new("JiangeTerrainMesh", mesh)
     bpy.context.collection.objects.link(terrain_obj)

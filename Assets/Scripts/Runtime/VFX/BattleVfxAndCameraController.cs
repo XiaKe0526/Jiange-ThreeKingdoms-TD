@@ -43,7 +43,9 @@ namespace JiangeTD
                 camObj.AddComponent<AudioListener>();
             }
             BattleCamera.clearFlags = CameraClearFlags.SolidColor;
-            BattleCamera.backgroundColor = new Color(0.08f, 0.09f, 0.11f, 1f);
+            BattleCamera.backgroundColor = new Color(0.11f, 0.12f, 0.14f, 1f);
+            BattleCamera.allowMSAA = true;
+            BattleCamera.allowHDR = true;
             BattleCamera.fieldOfView = 44f;
             BattleCamera.nearClipPlane = 0.3f;
             BattleCamera.farClipPlane = 180f;
@@ -217,8 +219,9 @@ namespace JiangeTD
             var tm = go.AddComponent<TextMesh>();
             tm.text = text;
             tm.font = _calligraphyFont;
-            tm.fontSize = 48;
-            tm.characterSize = charSize;
+            tm.fontSize = 144;
+            tm.fontStyle = FontStyle.Bold;
+            tm.characterSize = charSize * 0.33f;
             tm.anchor = TextAnchor.MiddleCenter;
             tm.alignment = TextAlignment.Center;
             tm.color = color;

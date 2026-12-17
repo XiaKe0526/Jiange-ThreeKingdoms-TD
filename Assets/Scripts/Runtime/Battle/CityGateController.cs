@@ -49,6 +49,7 @@ namespace JiangeTD
                 _visualRoot.localPosition = Vector3.zero;
                 _visualRoot.localRotation = Quaternion.identity;
                 SnapHierarchyBottomToGround(_visualRoot, transform.position.y);
+                BattleManager.ApplyHdTexturesToHierarchy(inst);
 
                 foreach (var t in _visualRoot.GetComponentsInChildren<Transform>(true))
                 {
@@ -127,10 +128,11 @@ namespace JiangeTD
                 var mr = lblGo.GetComponent<MeshRenderer>();
                 if (mr != null) mr.sharedMaterial = font.material;
             }
-            _hpLabel.fontSize = 42;
-            _hpLabel.characterSize = 0.14f;
+            _hpLabel.fontSize = 160;
+            _hpLabel.fontStyle = FontStyle.Bold;
+            _hpLabel.characterSize = 0.036f;
             _hpLabel.anchor = TextAnchor.MiddleCenter;
-            _hpLabel.color = new Color(0.96f, 0.86f, 0.58f, 1f);
+            _hpLabel.color = new Color(0.98f, 0.88f, 0.58f, 1f);
         }
 
         private void LateUpdate()

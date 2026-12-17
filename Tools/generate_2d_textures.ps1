@@ -9,12 +9,12 @@ $texDir = Join-Path $projRoot "Assets\Resources\Textures"
 
 New-Item -ItemType Directory -Force -Path $portraitDir, $fontDir, $texDir | Out-Null
 
-# 1. Copy Chinese brush calligraphy & sharp Oriental serif TTF fonts
+# 1. Copy Chinese brush calligraphy & crisp bold HD body TTF fonts (simhei replaces thin 1px simfang!)
 Copy-Item "C:\Windows\Fonts\simkai.ttf" (Join-Path $fontDir "TitleCalligraphy.ttf") -Force
-Copy-Item "C:\Windows\Fonts\simfang.ttf" (Join-Path $fontDir "BodyOrientalSerif.ttf") -Force
-Write-Output "Copied TitleCalligraphy.ttf and BodyOrientalSerif.ttf"
+Copy-Item "C:\Windows\Fonts\simhei.ttf" (Join-Path $fontDir "BodyOrientalSerif.ttf") -Force
+Write-Output "Copied TitleCalligraphy.ttf and HD BodyOrientalSerif.ttf (SimHei)"
 
-# 2. Slice 5x2 Portrait Grids into 20 individual high-res PNG portraits
+# 2. Slice 5x2 Portrait Grids into 20 High-DPI 512x720 PNG portraits
 function Slice-Grid5x2 {
     param(
         [string]$SheetPath,
@@ -34,12 +34,20 @@ function Slice-Grid5x2 {
             $w = [int]$cellW - ($padX * 2)
             $h = [int]$cellH - ($padY * 2)
 
-            $rect = New-Object System.Drawing.Rectangle($x, $y, $w, $h)
-            $crop = $sheet.Clone($rect, $sheet.PixelFormat)
+            $srcRect = New-Object System.Drawing.Rectangle($x, $y, $w, $h)
+            $hdBmp = New-Object System.Drawing.Bitmap(512, 720)
+            $g = [System.Drawing.Graphics]::FromImage($hdBmp)
+            $g.InterpolationMode = [System.Drawing.Drawing2D.InterpolationMode]::HighQualityBicubic
+            $g.SmoothingMode = [System.Drawing.Drawing2D.SmoothingMode]::HighQuality
+            $g.PixelOffsetMode = [System.Drawing.Drawing2D.PixelOffsetMode]::HighQuality
+            $dstRect = New-Object System.Drawing.Rectangle(0, 0, 512, 720)
+            $g.DrawImage($sheet, $dstRect, $srcRect, [System.Drawing.GraphicsUnit]::Pixel)
+            $g.Dispose()
+
             $outPath = Join-Path $portraitDir ($Names[$idx] + ".png")
-            $crop.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
-            $crop.Dispose()
-            Write-Output ("Sliced portrait: {0}.png ({1}x{2})" -f $Names[$idx], $w, $h)
+            $hdBmp.Save($outPath, [System.Drawing.Imaging.ImageFormat]::Png)
+            $hdBmp.Dispose()
+            Write-Output ("Sliced HD portrait: {0}.png (512x720)" -f $Names[$idx])
         }
     }
     $sheet.Dispose()

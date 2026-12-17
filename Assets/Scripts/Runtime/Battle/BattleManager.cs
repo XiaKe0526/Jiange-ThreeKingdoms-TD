@@ -116,18 +116,33 @@ namespace JiangeTD
 
         private void SetupLighting()
         {
+            GameBootstrapper.ApplyUltraHdRenderQuality();
+
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.42f, 0.40f, 0.38f, 1f);
+            RenderSettings.ambientLight = new Color(0.36f, 0.36f, 0.38f, 1f);
+            RenderSettings.fog = true;
+            RenderSettings.fogMode = FogMode.ExponentialSquared;
+            RenderSettings.fogColor = new Color(0.11f, 0.12f, 0.14f, 1f);
+            RenderSettings.fogDensity = 0.0032f;
 
             if (FindFirstObjectByType<Light>() == null)
             {
                 var sunGo = new GameObject("DirectionalWarSunLight");
                 var light = sunGo.AddComponent<Light>();
                 light.type = LightType.Directional;
-                light.color = new Color(1.0f, 0.92f, 0.80f, 1f);
-                light.intensity = 1.25f;
+                light.color = new Color(1.0f, 0.93f, 0.82f, 1f);
+                light.intensity = 1.32f;
                 light.shadows = LightShadows.Soft;
-                sunGo.transform.rotation = Quaternion.Euler(48f, -32f, 0f);
+                light.shadowStrength = 0.72f;
+                sunGo.transform.rotation = Quaternion.Euler(48f, -34f, 0f);
+
+                var rimGo = new GameObject("CoolRimFillLight");
+                var rim = rimGo.AddComponent<Light>();
+                rim.type = LightType.Directional;
+                rim.color = new Color(0.58f, 0.68f, 0.85f, 1f);
+                rim.intensity = 0.38f;
+                rim.shadows = LightShadows.None;
+                rimGo.transform.rotation = Quaternion.Euler(32f, 145f, 0f);
             }
         }
 
@@ -204,6 +219,81 @@ namespace JiangeTD
             }
 
             SpawnLandmarkFactionFlags();
+            ApplyHdTexturesToHierarchy(TerrainObject);
+        }
+
+        public static void ApplyHdTexturesToHierarchy(GameObject rootObj)
+        {
+            if (rootObj == null) return;
+            var texRoad = PrepareTiledTexture("Textures/tex_road_earth");
+            var texRock = PrepareTiledTexture("Textures/tex_cliff_rock");
+            var texGrass = PrepareTiledTexture("Textures/tex_pine_grass");
+            var texBrick = PrepareTiledTexture("Textures/tex_fortress_brick");
+            var texRoof = PrepareTiledTexture("Textures/tex_roof_tiles");
+            var texWood = PrepareTiledTexture("Textures/tex_ancient_wood");
+
+            foreach (var r in rootObj.GetComponentsInChildren<Renderer>(true))
+            {
+                var mats = r.materials;
+                for (int i = 0; i < mats.Length; i++)
+                {
+                    var m = mats[i];
+                    if (m == null) continue;
+                    string mn = m.name;
+                    if (mn.Contains("Road"))
+                    {
+                        m.mainTexture = texRoad;
+                        m.color = new Color(0.95f, 0.92f, 0.86f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.12f);
+                    }
+                    else if (mn.Contains("Cliff") || mn.Contains("Rock"))
+                    {
+                        m.mainTexture = texRock;
+                        m.color = new Color(0.92f, 0.92f, 0.90f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
+                    }
+                    else if (mn.Contains("Grass") || mn.Contains("Pine"))
+                    {
+                        m.mainTexture = texGrass;
+                        m.color = mn.Contains("Needles") ? new Color(0.72f, 0.88f, 0.72f, 1f) : Color.white;
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.10f);
+                    }
+                    else if (mn.Contains("Stone") || mn.Contains("Platform"))
+                    {
+                        m.mainTexture = texBrick;
+                        m.mainTextureScale = new Vector2(3f, 2f);
+                        m.color = new Color(0.92f, 0.92f, 0.94f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.22f);
+                    }
+                    else if (mn.Contains("Roof") || mn.Contains("Tile"))
+                    {
+                        m.mainTexture = texRoof;
+                        m.mainTextureScale = new Vector2(3f, 3f);
+                        m.color = Color.white;
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.35f);
+                    }
+                    else if (mn.Contains("Timber") || mn.Contains("Wood") || mn.Contains("Trunk"))
+                    {
+                        m.mainTexture = texWood;
+                        m.mainTextureScale = new Vector2(2f, 2f);
+                        m.color = new Color(0.95f, 0.90f, 0.85f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
+                    }
+                }
+                r.materials = mats;
+            }
+        }
+
+        private static Texture2D PrepareTiledTexture(string resPath)
+        {
+            var tex = Resources.Load<Texture2D>(resPath);
+            if (tex != null)
+            {
+                tex.wrapMode = TextureWrapMode.Repeat;
+                tex.filterMode = FilterMode.Trilinear;
+                tex.anisoLevel = 8;
+            }
+            return tex;
         }
 
         private void SpawnLandmarkFactionFlags()

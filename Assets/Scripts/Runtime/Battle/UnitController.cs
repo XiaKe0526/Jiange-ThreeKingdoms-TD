@@ -252,12 +252,13 @@ namespace JiangeTD
                 var mr = txtGo.GetComponent<MeshRenderer>();
                 if (mr != null) mr.sharedMaterial = font.material;
             }
-            _nameAndHpLabel.fontSize = IsGeneral ? 34 : 26;
-            _nameAndHpLabel.characterSize = IsGeneral ? 0.085f : 0.068f;
+            _nameAndHpLabel.fontSize = 128;
+            _nameAndHpLabel.fontStyle = FontStyle.Bold;
+            _nameAndHpLabel.characterSize = IsGeneral ? 0.019f : 0.015f;
             _nameAndHpLabel.anchor = TextAnchor.MiddleCenter;
             _nameAndHpLabel.color = IsGeneral
-                ? new Color(1.0f, 0.86f, 0.48f, 1f)
-                : new Color(0.92f, 0.92f, 0.90f, 0.95f);
+                ? new Color(1.0f, 0.88f, 0.48f, 1f)
+                : new Color(0.97f, 0.97f, 0.95f, 1.0f);
         }
 
         private void RefreshOverheadBar()

@@ -349,7 +349,7 @@ namespace JiangeTD
                 var portraitImg = new GameObject("Portrait").AddComponent<Image>();
                 portraitImg.transform.SetParent(card.transform, false);
                 portraitImg.sprite = LoadPortraitSprite(def.portraitResource);
-                portraitImg.preserveAspect = false;
+                portraitImg.preserveAspect = true;
                 SetRect(portraitImg.rectTransform, new Vector2(0.06f, 0.28f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero);
 
                 string capturedId = def.id;
@@ -448,6 +448,7 @@ namespace JiangeTD
                 float x0 = 0.04f + i * 0.32f;
                 var pImg = new GameObject("WeiGenP_" + i).AddComponent<Image>();
                 pImg.transform.SetParent(weiBox.transform, false);
+                pImg.preserveAspect = true;
                 SetRect(pImg.rectTransform, new Vector2(x0, 0.22f), new Vector2(x0 + 0.27f, 0.73f), Vector2.zero, Vector2.zero);
                 _weiGeneralPortraits.Add(pImg);
 
@@ -470,6 +471,7 @@ namespace JiangeTD
 
                 var port = new GameObject("Portrait").AddComponent<Image>();
                 port.transform.SetParent(slotCard.transform, false);
+                port.preserveAspect = true;
                 SetRect(port.rectTransform, new Vector2(0.04f, 0.08f), new Vector2(0.36f, 0.92f), Vector2.zero, Vector2.zero);
 
                 var cdMask = new GameObject("CdOverlay").AddComponent<Image>();
@@ -541,6 +543,7 @@ namespace JiangeTD
 
             _cutInPortraitImg = new GameObject("CutIn2DPortrait").AddComponent<Image>();
             _cutInPortraitImg.transform.SetParent(SkillCutInPanel.transform, false);
+            _cutInPortraitImg.preserveAspect = true;
             SetRect(_cutInPortraitImg.rectTransform, new Vector2(0.035f, 0.04f), new Vector2(0.28f, 0.96f), Vector2.zero, Vector2.zero);
 
             _cutInGeneralNameText = CreateText("CutInGenName", SkillCutInPanel.transform, "蜀汉 · 关羽", _bodyFont, 24, ColAntiqueGold, TextAnchor.LowerLeft);
@@ -1089,6 +1092,9 @@ namespace JiangeTD
             txt.alignment = align;
             txt.horizontalOverflow = HorizontalWrapMode.Wrap;
             txt.verticalOverflow = VerticalWrapMode.Overflow;
+            var dropShadow = go.AddComponent<Shadow>();
+            dropShadow.effectColor = new Color(0f, 0f, 0f, 0.88f);
+            dropShadow.effectDistance = new Vector2(1.2f, -1.2f);
             return txt;
         }
 
