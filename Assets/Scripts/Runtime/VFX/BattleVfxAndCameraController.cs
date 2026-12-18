@@ -148,6 +148,40 @@ namespace JiangeTD
             return fireGo;
         }
 
+        public GameObject AttachPersistentBurnVfx(Transform targetRoot)
+        {
+            if (targetRoot == null) return null;
+            SpawnedVfxCount++;
+
+            var burnGo = new GameObject("VFX_SiegeRamBurning20Pct");
+            burnGo.transform.SetParent(targetRoot, false);
+            burnGo.transform.localPosition = new Vector3(0f, 1.35f, 0f);
+
+            var ps = burnGo.AddComponent<ParticleSystem>();
+            var psr = burnGo.GetComponent<ParticleSystemRenderer>();
+            if (_particleAdditiveMat != null) psr.sharedMaterial = _particleAdditiveMat;
+
+            var main = ps.main;
+            main.loop = true;
+            main.playOnAwake = true;
+            main.startLifetime = new ParticleSystem.MinMaxCurve(0.55f, 1.15f);
+            main.startSpeed = new ParticleSystem.MinMaxCurve(1.4f, 3.6f);
+            main.startSize = new ParticleSystem.MinMaxCurve(0.45f, 0.95f);
+            main.startColor = new ParticleSystem.MinMaxGradient(new Color(1.0f, 0.35f, 0.06f, 0.95f), new Color(1.0f, 0.72f, 0.14f, 0.90f));
+            main.simulationSpace = ParticleSystemSimulationSpace.World;
+            main.gravityModifier = -0.35f;
+
+            var emission = ps.emission;
+            emission.rateOverTime = 28f;
+
+            var shape = ps.shape;
+            shape.shapeType = ParticleSystemShapeType.Box;
+            shape.scale = new Vector3(1.8f, 0.5f, 1.1f);
+
+            ps.Play();
+            return burnGo;
+        }
+
         public GameObject SpawnSkillVfx(GeneralDefinition general, Vector3 casterPos, List<UnitController> affectedTargets)
         {
             SpawnedVfxCount++;

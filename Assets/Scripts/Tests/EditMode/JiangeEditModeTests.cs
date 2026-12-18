@@ -13,7 +13,7 @@ namespace JiangeTD.Tests.EditMode
             Assert.AreEqual(200f, CombatRules.GetBaseHp(UnitType.Shield), "盾兵基础血量必须为200");
             Assert.AreEqual(80f, CombatRules.GetBaseHp(UnitType.Archer), "弓兵基础血量必须为80");
             Assert.AreEqual(150f, CombatRules.GetBaseHp(UnitType.Spearman), "枪兵基础血量必须为150");
-            Assert.AreEqual(1000f, CombatRules.GetBaseHp(UnitType.SiegeRam), "器械(攻城车)基础血量必须为1000");
+            Assert.AreEqual(4500f, CombatRules.GetBaseHp(UnitType.SiegeRam), "重甲器械(攻城车)基础血量已强化为4500");
             Assert.AreEqual(2000f, CombatRules.GetBaseHp(UnitType.General), "大将基础血量必须为2000");
             Assert.AreEqual(20000f, CombatRules.CityGateMaxHp, "城门基础血量必须为20000");
             Assert.AreEqual(2000f, CombatRules.SiegeRamGateHitDamage, "攻城车每次攻击城门必须扣2000血");

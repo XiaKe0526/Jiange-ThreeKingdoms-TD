@@ -289,12 +289,17 @@ def build_terrain():
         add_box(f"AmbushRail_{idx}", (pr * 1.4, 0.14, 0.45), (px, py + (0.75 * pr if py < road_y(px) else -0.75 * pr), pz + 0.22), mat_wood, parent=root)
 
     # Build Central Flanking Fortress Stone Walls at X = 0 (leaving central gate gap |Y| <= 2.9m)
+    # Include a continuous elevated stone battlement deck at Z = 5.20m across Gate & Walls so 2 Shu Generals + 14 Wall Soldiers stand on top!
     for side_idx, sign in enumerate((-1.0, 1.0)):
         wall_cy = sign * 10.4
-        add_box(f"CentralCityWall_{side_idx}", (2.6, 14.8, 5.2), (0.0, wall_cy, 2.6), mat_wall, parent=root)
+        add_box(f"CentralCityWall_{side_idx}", (2.8, 14.8, 5.2), (0.0, wall_cy, 2.6), mat_wall, parent=root)
         for c in range(7):
-            cy = sign * (3.8 + c * 2.1)
-            add_box(f"WallMerlon_{side_idx}_{c}", (0.7, 1.0, 0.8), (-0.9, cy, 5.6), mat_wall, parent=root)
+            cy = sign * (4.2 + c * 1.95)
+            add_box(f"WallMerlon_{side_idx}_{c}", (0.55, 0.95, 0.72), (-1.12, cy, 5.56), mat_wall, parent=root)
+
+    # Gate Top Command Terraces flanking the central pavilion at Z = 5.25m (for the 2 Shu Generals on top of the City Gate!)
+    add_box("GateTopDeck_N", (3.1, 2.4, 0.5), (0.0, 3.55, 5.00), mat_wall, parent=root)
+    add_box("GateTopDeck_S", (3.1, 2.4, 0.5), (0.0, -3.55, 5.00), mat_wall, parent=root)
 
     # Build Cao Wei Military Camp on Far Left (X = -38 to -32)
     for ty in (-5.2, 5.2):
@@ -345,18 +350,43 @@ def build_terrain():
         add_marker(f"Marker_JiangeAmbush_{i}", (px, py, pz + 0.05), parent=root)
         j_ambush_json.append({"x": round(px, 3), "y": round(pz + 0.05, 3), "z": round(py, 3)})
 
-    # Ground Garrison Slots (Shu infantry/cavalry blocking inside inner city & Jiange pass)
+    # 2 Hero Command Slots right ON TOP of the Central City Gate battlements!
+    gate_top_heroes = [
+        (-0.20, 3.55, 5.26),
+        (-0.20, -3.55, 5.26),
+    ]
+    gate_hero_json = []
+    for i, (hx, hy, hz) in enumerate(gate_top_heroes):
+        add_marker(f"Marker_GateTopHero_{i}", (hx, hy, hz), parent=root)
+        gate_hero_json.append({"x": round(hx, 3), "y": round(hz, 3), "z": round(hy, 3)})
+
+    # 14 City Wall Battlement Defender Slots (7 North Wall + 7 South Wall at Z = 5.22m!)
+    city_wall_slots = []
+    for sign in (1.0, -1.0):
+        for c in range(7):
+            wy = sign * (5.1 + c * 1.75)
+            city_wall_slots.append((-0.25, wy, 5.22))
+    wall_slots_json = []
+    for i, (wx, wy, wz) in enumerate(city_wall_slots):
+        add_marker(f"Marker_CityWallSlot_{i:02d}", (wx, wy, wz), parent=root)
+        wall_slots_json.append({"x": round(wx, 3), "y": round(wz, 3), "z": round(wy, 3)})
+
+    # Ground Garrison Slots (Shu infantry/cavalry blocking inside inner city & Jiange pass AFTER gate breaks)
     ground_garrisons = [
-        (5.5, road_y(5.5) + 1.1, 0.0),
-        (6.5, road_y(6.5) - 1.1, 0.0),
+        (8.5, road_y(8.5) + 1.1, 0.0),
+        (8.5, road_y(8.5) - 1.1, 0.0),
+        (12.5, road_y(12.5) + 1.0, 0.0),
+        (12.5, road_y(12.5) - 1.0, 0.0),
         (19.5, road_y(19.5) + 1.0, 0.0),
-        (24.5, road_y(24.5) - 1.0, 0.0),
-        (29.5, road_y(29.5) + 0.9, 0.0),
+        (19.5, road_y(19.5) - 1.0, 0.0),
+        (25.0, road_y(25.0) + 1.0, 0.0),
+        (25.0, road_y(25.0) - 1.0, 0.0),
+        (30.5, road_y(30.5) + 0.9, 0.0),
         (33.5, road_y(33.5) - 0.8, 0.0),
     ]
     garrison_json = []
     for i, (gx, gy, gz) in enumerate(ground_garrisons):
-        add_marker(f"Marker_GroundGarrison_{i}", (gx, gy, gz), parent=root)
+        add_marker(f"Marker_GroundGarrison_{i:02d}", (gx, gy, gz), parent=root)
         garrison_json.append({"x": round(gx, 3), "y": 0.0, "z": round(gy, 3)})
 
     layout_data = {
@@ -365,6 +395,8 @@ def build_terrain():
         "jiangeExit": {"x": 36.5, "y": 0.0, "z": round(road_y(36.5), 3)},
         "roadWaypoints": road_waypoints,
         "mountainAmbushSlots": m_ambush_json,
+        "gateTopHeroSlots": gate_hero_json,
+        "cityWallSlots": wall_slots_json,
         "jiangeAmbushSlots": j_ambush_json,
         "groundGarrisonSlots": garrison_json
     }

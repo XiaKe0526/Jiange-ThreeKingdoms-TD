@@ -39,23 +39,63 @@ namespace JiangeTD
         private Text _resourceText;
         private Text _difficultyBadgeText;
         private Text _gateAndWaveStatusText;
+        private Text _prepBtnText;
         private Text _speedBtnText;
         private Text _pauseBtnText;
+        private Text _langBtnText;
 
         // Prep Screen Widgets
+        private Text _prepHeaderText;
+        private Text _prepSubText;
+        private Text _leftUpgradeHeaderText;
+        private Text _counterInfoText;
+        private Text _rightGeneralsHeaderText;
+        private Text _startBattleBtnText;
+        private Text _atkUpgradeBtnText;
+        private Text _defUpgradeBtnText;
+        private Text _hpUpgradeBtnText;
+        private Text _armyExpandBtnText;
         private Text _atkUpgradeInfoText;
         private Text _defUpgradeInfoText;
         private Text _hpUpgradeInfoText;
         private Text _armyExpandInfoText;
         private Text _selectedDetailText;
         private readonly List<GeneralCardWidgets> _shuCardWidgets = new List<GeneralCardWidgets>();
+        private readonly DeploySlotWidgets[] _deploySlots = new DeploySlotWidgets[3];
+        private readonly Button[] _levelButtons = new Button[3];
+        private int _activeDeploySlotIndex = -1;
         private string _inspectedGeneralId = "shu_guanyu";
 
+        private class DeploySlotWidgets
+        {
+            public Image bg;
+            public Outline outline;
+            public Image portrait;
+            public Text plusSignText;
+            public Text nameText;
+            public Text slotBadgeText;
+        }
+
         // Battle HUD Widgets
+        private Text _weiHudHeaderText;
+        private Text _camHintText;
         private readonly List<HudSkillSlotWidgets> _hudSkillSlots = new List<HudSkillSlotWidgets>();
         private readonly List<Image> _weiGeneralPortraits = new List<Image>();
         private readonly List<Text> _weiGeneralNames = new List<Text>();
         private Text _autoCastBtnText;
+
+        // Settings Extra Labels
+        private Text _settingsTitleText;
+        private Text _settingsCloseBtnText;
+        private Text _diffHeaderText;
+        private Text _audioHeaderText;
+        private Text _bgmLabelText;
+        private Text _sfxLabelText;
+        private Text _keyHeaderText;
+        private Text _modalLangBtnText;
+        private readonly List<Text> _keyRowLabelTexts = new List<Text>();
+        private Text _resultPrepBtnText;
+        private Text _resultReplayBtnText;
 
         // Skill Cut-In Widgets
         private RectTransform _cutInContainer;
@@ -88,6 +128,7 @@ namespace JiangeTD
             public string generalId;
             public Image cardBg;
             public Outline cardOutline;
+            public Text nameLabel;
             public Text statusBadge;
             public Button actionBtn;
             public Text actionBtnLabel;
@@ -226,53 +267,149 @@ namespace JiangeTD
             _gateBreachBanner.SetActive(false);
         }
 
+        private bool IsEn => PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
+
+        private string L(string en, string zh) => IsEn ? en : zh;
+
+        private string GetGeneralNameLoc(GeneralDefinition def)
+        {
+            if (def == null) return "";
+            if (!IsEn) return def.displayName;
+            switch (def.id)
+            {
+                case "shu_guanyu":     return "Guan Yu";
+                case "shu_zhangfei":   return "Zhang Fei";
+                case "shu_zhaoyun":    return "Zhao Yun";
+                case "shu_zhugeliang": return "Zhuge Liang";
+                case "shu_machao":     return "Ma Chao";
+                case "shu_huangzhong": return "Huang Zhong";
+                case "shu_jiangwei":   return "Jiang Wei";
+                case "shu_weiyan":     return "Wei Yan";
+                case "shu_pangtong":   return "Pang Tong";
+                case "shu_fazheng":    return "Fa Zheng";
+                case "wei_caocao":     return "Cao Cao";
+                case "wei_zhangliao":  return "Zhang Liao";
+                case "wei_simayi":     return "Sima Yi";
+                case "wei_xiahoudun":  return "Xiahou Dun";
+                case "wei_xuchu":      return "Xu Chu";
+                case "wei_dianwei":    return "Dian Wei";
+                case "wei_xiahouyuan": return "Xiahou Yuan";
+                case "wei_xuhuang":    return "Xu Huang";
+                case "wei_zhanghe":    return "Zhang He";
+                case "wei_guojia":     return "Guo Jia";
+                default:               return def.displayName;
+            }
+        }
+
+        private string GetSkillNameLoc(GeneralDefinition def)
+        {
+            if (def == null) return "";
+            if (!IsEn) return def.activeSkillName;
+            switch (def.id)
+            {
+                case "shu_guanyu":     return "Slay Through Gates";
+                case "shu_zhangfei":   return "Roar of Dangyang";
+                case "shu_zhaoyun":    return "Seven-In Seven-Out";
+                case "shu_zhugeliang": return "Fire of Red Cliffs";
+                case "shu_machao":     return "Xiliang Stampede";
+                case "shu_huangzhong": return "Deadeye Snipe";
+                case "shu_jiangwei":   return "Jiange Blade";
+                case "shu_weiyan":     return "Cliff Ambush";
+                case "shu_pangtong":   return "Chain Inferno";
+                case "shu_fazheng":    return "Patient Rally";
+                default:               return def.activeSkillName;
+            }
+        }
+
+        private void ToggleLanguage()
+        {
+            if (PlayerProgressionManager.Instance == null) return;
+            PlayerProgressionManager.Instance.State.useEnglish = !PlayerProgressionManager.Instance.State.useEnglish;
+            PlayerProgressionManager.Instance.Save();
+            AudioManager.Instance?.PlayUiClick();
+            RefreshAllUI();
+        }
+
         private void BuildTopStatusBar(Transform parent)
         {
             var topBar = CreatePanel("TopResourceBar", parent, new Color(0.04f, 0.045f, 0.055f, 0.94f), ColAntiqueGold);
             SetAnchorStretchTop(topBar.rectTransform, 64f);
 
-            _resourceText = CreateText("ResourceCounters", topBar.transform, "木材: 300   铁矿: 300   金币: 500", _bodyFont, 22, ColBrightGold, TextAnchor.MiddleLeft);
-            SetRect(_resourceText.rectTransform, new Vector2(0f, 0f), new Vector2(0.36f, 1f), new Vector2(26f, 0f), Vector2.zero);
+            _resourceText = CreateText("ResourceCounters", topBar.transform, "Wood: 1500   Iron: 1500   Gold: 2500", _bodyFont, 21, ColBrightGold, TextAnchor.MiddleLeft);
+            SetRect(_resourceText.rectTransform, new Vector2(0f, 0f), new Vector2(0.32f, 1f), new Vector2(22f, 0f), Vector2.zero);
 
-            _gateAndWaveStatusText = CreateText("GateWaveStatus", topBar.transform, "剑阁守御战 · 备战整军", _titleFont, 25, ColColdWhite, TextAnchor.MiddleCenter);
-            SetRect(_gateAndWaveStatusText.rectTransform, new Vector2(0.36f, 0f), new Vector2(0.64f, 1f), Vector2.zero, Vector2.zero);
+            _gateAndWaveStatusText = CreateText("GateWaveStatus", topBar.transform, "Battle of Jiange · Preparation", _titleFont, 24, ColColdWhite, TextAnchor.MiddleCenter);
+            SetRect(_gateAndWaveStatusText.rectTransform, new Vector2(0.32f, 0f), new Vector2(0.59f, 1f), Vector2.zero, Vector2.zero);
 
-            _difficultyBadgeText = CreateText("DiffBadge", topBar.transform, "难度：低 (标准)", _bodyFont, 19, ColAntiqueGold, TextAnchor.MiddleRight);
-            SetRect(_difficultyBadgeText.rectTransform, new Vector2(0.64f, 0f), new Vector2(0.76f, 1f), Vector2.zero, new Vector2(-12f, 0f));
+            _difficultyBadgeText = CreateText("DiffBadge", topBar.transform, "Diff: Low", _bodyFont, 18, ColAntiqueGold, TextAnchor.MiddleRight);
+            SetRect(_difficultyBadgeText.rectTransform, new Vector2(0.59f, 0f), new Vector2(0.705f, 1f), Vector2.zero, new Vector2(-10f, 0f));
 
-            var prepBtn = CreateGoldButton("BtnOpenPrep", topBar.transform, "备战/强化", 18, false, () =>
+            var prepBtn = CreateGoldButton("BtnOpenPrep", topBar.transform, "Prepare", 17, false, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 PrepScreenPanel.SetActive(!PrepScreenPanel.activeSelf);
                 RefreshAllUI();
             });
-            SetRect(prepBtn.GetComponent<RectTransform>(), new Vector2(0.765f, 0.15f), new Vector2(0.835f, 0.85f), Vector2.zero, Vector2.zero);
+            SetRect(prepBtn.GetComponent<RectTransform>(), new Vector2(0.71f, 0.15f), new Vector2(0.78f, 0.85f), Vector2.zero, Vector2.zero);
+            _prepBtnText = prepBtn.GetComponentInChildren<Text>();
 
-            var speedBtn = CreateGoldButton("BtnSpeed", topBar.transform, "1x 倍速", 18, false, () =>
+            var speedBtn = CreateGoldButton("BtnSpeed", topBar.transform, "1x Speed", 17, false, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 BattleManager.Instance?.CycleBattleSpeed();
                 RefreshTopBar();
             });
-            SetRect(speedBtn.GetComponent<RectTransform>(), new Vector2(0.84f, 0.15f), new Vector2(0.895f, 0.85f), Vector2.zero, Vector2.zero);
+            SetRect(speedBtn.GetComponent<RectTransform>(), new Vector2(0.785f, 0.15f), new Vector2(0.845f, 0.85f), Vector2.zero, Vector2.zero);
             _speedBtnText = speedBtn.GetComponentInChildren<Text>();
 
-            var pauseBtn = CreateGoldButton("BtnPause", topBar.transform, "暂停", 18, false, () =>
+            var pauseBtn = CreateGoldButton("BtnPause", topBar.transform, "Pause", 17, false, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 BattleManager.Instance?.TogglePause();
                 RefreshTopBar();
             });
-            SetRect(pauseBtn.GetComponent<RectTransform>(), new Vector2(0.90f, 0.15f), new Vector2(0.942f, 0.85f), Vector2.zero, Vector2.zero);
+            SetRect(pauseBtn.GetComponent<RectTransform>(), new Vector2(0.85f, 0.15f), new Vector2(0.902f, 0.85f), Vector2.zero, Vector2.zero);
             _pauseBtnText = pauseBtn.GetComponentInChildren<Text>();
 
-            var setBtn = CreateGoldButton("BtnSettings", topBar.transform, "设置", 18, true, () =>
+            // ENG / 中文 Toggle Icon Button
+            var langBtn = CreateGoldButton("BtnLangToggle", topBar.transform, "", 14, false, ToggleLanguage);
+            SetRect(langBtn.GetComponent<RectTransform>(), new Vector2(0.907f, 0.15f), new Vector2(0.958f, 0.85f), Vector2.zero, Vector2.zero);
+            _langBtnText = langBtn.GetComponentInChildren<Text>();
+            var langIconTex = Resources.Load<Texture2D>("Textures/icon_lang_toggle");
+            if (langIconTex != null)
+            {
+                var lIcon = new GameObject("LangToggleIcon").AddComponent<Image>();
+                lIcon.transform.SetParent(langBtn.transform, false);
+                lIcon.sprite = Sprite.Create(langIconTex, new Rect(0, 0, langIconTex.width, langIconTex.height), new Vector2(0.5f, 0.5f));
+                lIcon.preserveAspect = true;
+                SetRect(lIcon.rectTransform, new Vector2(0.08f, 0.12f), new Vector2(0.92f, 0.88f), Vector2.zero, Vector2.zero);
+            }
+            else
+            {
+                _langBtnText.text = "EN/中";
+            }
+
+            // Gear Setting Icon Button (replaces text "设置")
+            var setBtn = CreateGoldButton("BtnSettings", topBar.transform, "", 16, true, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 SettingsModalPanel.SetActive(!SettingsModalPanel.activeSelf);
                 RefreshSettingsUI();
             });
-            SetRect(setBtn.GetComponent<RectTransform>(), new Vector2(0.946f, 0.15f), new Vector2(0.99f, 0.85f), Vector2.zero, Vector2.zero);
+            SetRect(setBtn.GetComponent<RectTransform>(), new Vector2(0.963f, 0.15f), new Vector2(0.993f, 0.85f), Vector2.zero, Vector2.zero);
+            var gearTex = Resources.Load<Texture2D>("Textures/icon_settings");
+            if (gearTex != null)
+            {
+                var iconImg = new GameObject("SettingsGearIcon").AddComponent<Image>();
+                iconImg.transform.SetParent(setBtn.transform, false);
+                iconImg.sprite = Sprite.Create(gearTex, new Rect(0, 0, gearTex.width, gearTex.height), new Vector2(0.5f, 0.5f));
+                iconImg.preserveAspect = true;
+                SetRect(iconImg.rectTransform, new Vector2(0.14f, 0.14f), new Vector2(0.86f, 0.86f), Vector2.zero, Vector2.zero);
+            }
+            else
+            {
+                setBtn.GetComponentInChildren<Text>().text = "⚙";
+            }
         }
 
         private void BuildPrepAndUpgradeScreen(Transform parent)
@@ -282,32 +419,32 @@ namespace JiangeTD
             SetRect(panelImg.rectTransform, new Vector2(0.02f, 0.03f), new Vector2(0.98f, 0.92f), Vector2.zero, Vector2.zero);
 
             // Header Title
-            var header = CreateText("PrepTitle", PrepScreenPanel.transform, "剑阁风云 · 军备强化与点将出征", _titleFont, 36, ColBrightGold, TextAnchor.MiddleLeft);
-            SetRect(header.rectTransform, new Vector2(0.025f, 0.90f), new Vector2(0.65f, 0.98f), Vector2.zero, Vector2.zero);
+            _prepHeaderText = CreateText("PrepTitle", PrepScreenPanel.transform, "Jiange Pass · Army Upgrades & General Selection", _titleFont, 34, ColBrightGold, TextAnchor.MiddleLeft);
+            SetRect(_prepHeaderText.rectTransform, new Vector2(0.025f, 0.90f), new Vector2(0.56f, 0.98f), Vector2.zero, Vector2.zero);
 
-            var sub = CreateText("PrepSubtitle", PrepScreenPanel.transform, "左路蜀道设伏 · 中门拒守冲车 · 死守剑阁天险（曹军突破剑阁即战败）", _bodyFont, 19, ColMutedAsh, TextAnchor.MiddleRight);
-            SetRect(sub.rectTransform, new Vector2(0.48f, 0.90f), new Vector2(0.975f, 0.98f), Vector2.zero, Vector2.zero);
+            _prepSubText = CreateText("PrepSubtitle", PrepScreenPanel.transform, "Ambush Mountain Road · Defend City Gate · Hold Jiange Pass", _bodyFont, 18, ColMutedAsh, TextAnchor.MiddleRight);
+            SetRect(_prepSubText.rectTransform, new Vector2(0.48f, 0.90f), new Vector2(0.975f, 0.98f), Vector2.zero, Vector2.zero);
 
             // LEFT PANEL: Upgrades & Troop Counter Wheel
             var leftCard = CreatePanel("LeftUpgradeCard", PrepScreenPanel.transform, ColCardSlate, ColAntiqueGold);
             SetRect(leftCard.rectTransform, new Vector2(0.02f, 0.03f), new Vector2(0.31f, 0.88f), Vector2.zero, Vector2.zero);
 
-            var leftTitle = CreateText("LeftHeader", leftCard.transform, "— 军备强化 —", _titleFont, 28, ColBrightGold, TextAnchor.MiddleCenter);
-            SetRect(leftTitle.rectTransform, new Vector2(0.05f, 0.90f), new Vector2(0.95f, 0.98f), Vector2.zero, Vector2.zero);
+            _leftUpgradeHeaderText = CreateText("LeftHeader", leftCard.transform, "— Army Upgrades —", _titleFont, 26, ColBrightGold, TextAnchor.MiddleCenter);
+            SetRect(_leftUpgradeHeaderText.rectTransform, new Vector2(0.05f, 0.90f), new Vector2(0.95f, 0.98f), Vector2.zero, Vector2.zero);
 
-            _atkUpgradeInfoText = BuildUpgradeRow(leftCard.transform, 0.77f, "强化攻击", () =>
+            _atkUpgradeInfoText = BuildUpgradeRow(leftCard.transform, 0.77f, "Upgrade ATK", out _atkUpgradeBtnText, () =>
             {
                 if (PlayerProgressionManager.Instance.TryUpgradeAttack()) AudioManager.Instance?.PlayUiClick();
             });
-            _defUpgradeInfoText = BuildUpgradeRow(leftCard.transform, 0.63f, "强化防御", () =>
+            _defUpgradeInfoText = BuildUpgradeRow(leftCard.transform, 0.63f, "Upgrade DEF", out _defUpgradeBtnText, () =>
             {
                 if (PlayerProgressionManager.Instance.TryUpgradeDefense()) AudioManager.Instance?.PlayUiClick();
             });
-            _hpUpgradeInfoText = BuildUpgradeRow(leftCard.transform, 0.49f, "强化生命", () =>
+            _hpUpgradeInfoText = BuildUpgradeRow(leftCard.transform, 0.49f, "Upgrade HP", out _hpUpgradeBtnText, () =>
             {
                 if (PlayerProgressionManager.Instance.TryUpgradeHealth()) AudioManager.Instance?.PlayUiClick();
             });
-            _armyExpandInfoText = BuildUpgradeRow(leftCard.transform, 0.35f, "扩充兵力", () =>
+            _armyExpandInfoText = BuildUpgradeRow(leftCard.transform, 0.35f, "Expand Army", out _armyExpandBtnText, () =>
             {
                 if (PlayerProgressionManager.Instance.TryExpandArmyCount()) AudioManager.Instance?.PlayUiClick();
             });
@@ -315,22 +452,93 @@ namespace JiangeTD
             // Counter & Base HP Reference Box
             var counterBox = CreatePanel("CounterInfoBox", leftCard.transform, new Color(0.06f, 0.07f, 0.09f, 0.95f), ColAntiqueGold);
             SetRect(counterBox.rectTransform, new Vector2(0.05f, 0.03f), new Vector2(0.95f, 0.31f), Vector2.zero, Vector2.zero);
-            var counterTxt = CreateText("CounterText", counterBox.transform,
-                "【三战兵种克制与基础兵力】\n" +
-                "骑兵(100) → 克盾兵(200) → 克弓兵(80)\n" +
-                "弓兵(80) → 克枪兵(150) → 克骑兵(100)\n" +
-                "全战兵克器械(攻城车1000血/撞门2000血)\n" +
-                "大将(2000血/双技能10秒CD) · 城门(20000血)",
-                _bodyFont, 16, ColColdWhite, TextAnchor.MiddleCenter);
-            SetRect(counterTxt.rectTransform, new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero);
+            _counterInfoText = CreateText("CounterText", counterBox.transform, "", _bodyFont, 15, ColColdWhite, TextAnchor.MiddleCenter);
+            SetRect(_counterInfoText.rectTransform, new Vector2(0.04f, 0.04f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero);
 
-            // RIGHT PANEL: 10 Shu Generals 5x2 Grid ("点将出征 3/10")
+            // RIGHT PANEL: Top Level Selector + 3 Deployment Slots (with '+') + Bottom 10 Shu Generals
             var rightCard = CreatePanel("RightGeneralsCard", PrepScreenPanel.transform, ColCardSlate, ColAntiqueGold);
             SetRect(rightCard.rectTransform, new Vector2(0.325f, 0.03f), new Vector2(0.98f, 0.88f), Vector2.zero, Vector2.zero);
 
-            var rightTitle = CreateText("RightHeader", rightCard.transform, "— 点将出征（蜀汉十将选三应战 · 金币可招募新大将）—", _titleFont, 26, ColBrightGold, TextAnchor.MiddleLeft);
-            SetRect(rightTitle.rectTransform, new Vector2(0.03f, 0.91f), new Vector2(0.97f, 0.985f), Vector2.zero, Vector2.zero);
+            _rightGeneralsHeaderText = CreateText("RightHeader", rightCard.transform, "— Deploy 3 Generals (Click '+' Slot then pick below) —", _titleFont, 22, ColBrightGold, TextAnchor.MiddleLeft);
+            SetRect(_rightGeneralsHeaderText.rectTransform, new Vector2(0.025f, 0.915f), new Vector2(0.58f, 0.985f), Vector2.zero, Vector2.zero);
 
+            // Level 1 / Level 2 / Level 3 Campaign Selector Pills
+            for (int lv = 1; lv <= 3; lv++)
+            {
+                int capturedLv = lv;
+                float lx0 = 0.59f + (lv - 1) * 0.132f;
+                var lvBtn = CreateGoldButton("BtnLevel_" + lv, rightCard.transform, $"Level {lv}", 16, false, () =>
+                {
+                    var prog = PlayerProgressionManager.Instance;
+                    if (capturedLv <= prog.State.maxUnlockedLevel)
+                    {
+                        prog.State.currentLevel = capturedLv;
+                        prog.Save();
+                        AudioManager.Instance?.PlayUiClick();
+                        RefreshAllUI();
+                    }
+                });
+                SetRect(lvBtn.GetComponent<RectTransform>(), new Vector2(lx0, 0.92f), new Vector2(lx0 + 0.125f, 0.98f), Vector2.zero, Vector2.zero);
+                _levelButtons[lv - 1] = lvBtn;
+            }
+
+            // TOP ROW: 3 Active Deployment Slots (Empty shows '+' sign; click to select slot or clear)
+            for (int sIdx = 0; sIdx < 3; sIdx++)
+            {
+                int capturedSlot = sIdx;
+                float sx0 = 0.025f + sIdx * 0.322f;
+                var slotPanel = CreatePanel("DeploySlot_" + sIdx, rightCard.transform, ColInkBg, ColBrightGold);
+                SetRect(slotPanel.rectTransform, new Vector2(sx0, 0.725f), new Vector2(sx0 + 0.305f, 0.905f), Vector2.zero, Vector2.zero);
+
+                var sPort = new GameObject("SlotPortrait").AddComponent<Image>();
+                sPort.transform.SetParent(slotPanel.transform, false);
+                sPort.preserveAspect = true;
+                SetRect(sPort.rectTransform, new Vector2(0.05f, 0.08f), new Vector2(0.40f, 0.92f), Vector2.zero, Vector2.zero);
+
+                var plusTxt = CreateText("PlusSign", slotPanel.transform, "+", _titleFont, 46, ColBrightGold, TextAnchor.MiddleCenter);
+                SetRect(plusTxt.rectTransform, new Vector2(0.05f, 0.08f), new Vector2(0.40f, 0.92f), Vector2.zero, Vector2.zero);
+
+                var sName = CreateText("SlotGenName", slotPanel.transform, "Empty Slot", _titleFont, 21, ColBrightGold, TextAnchor.MiddleLeft);
+                SetRect(sName.rectTransform, new Vector2(0.44f, 0.48f), new Vector2(0.95f, 0.88f), Vector2.zero, Vector2.zero);
+
+                var sBadge = CreateText("SlotBadge", slotPanel.transform, "Click '+' to assign", _bodyFont, 15, ColMutedAsh, TextAnchor.MiddleLeft);
+                SetRect(sBadge.rectTransform, new Vector2(0.44f, 0.12f), new Vector2(0.95f, 0.48f), Vector2.zero, Vector2.zero);
+
+                var slotBtn = slotPanel.gameObject.AddComponent<Button>();
+                slotBtn.onClick.AddListener(() =>
+                {
+                    var prog = PlayerProgressionManager.Instance;
+                    bool hasGen = capturedSlot < prog.State.selectedShuGenerals.Count && !string.IsNullOrEmpty(prog.State.selectedShuGenerals[capturedSlot]);
+                    if (hasGen && _activeDeploySlotIndex != capturedSlot)
+                    {
+                        // First click on occupied slot selects it for swap (or clears if already active)
+                        _activeDeploySlotIndex = capturedSlot;
+                    }
+                    else if (hasGen && _activeDeploySlotIndex == capturedSlot)
+                    {
+                        prog.ClearShuGeneralSlot(capturedSlot);
+                        _activeDeploySlotIndex = capturedSlot;
+                    }
+                    else
+                    {
+                        _activeDeploySlotIndex = capturedSlot;
+                    }
+                    AudioManager.Instance?.PlayUiClick();
+                    RefreshPrepScreen();
+                });
+
+                _deploySlots[sIdx] = new DeploySlotWidgets
+                {
+                    bg = slotPanel,
+                    outline = slotPanel.GetComponent<Outline>(),
+                    portrait = sPort,
+                    plusSignText = plusTxt,
+                    nameText = sName,
+                    slotBadgeText = sBadge
+                };
+            }
+
+            // BOTTOM GRID: 10 Shu Generals (5x2)
             _shuCardWidgets.Clear();
             var shuList = GeneralDatabase.ShuGenerals;
             for (int i = 0; i < shuList.Count; i++)
@@ -340,8 +548,8 @@ namespace JiangeTD
                 int col = i % 5;
                 float x0 = 0.025f + col * 0.192f;
                 float x1 = x0 + 0.180f;
-                float y1 = row == 0 ? 0.89f : 0.54f;
-                float y0 = y1 - 0.33f;
+                float y1 = row == 0 ? 0.705f : 0.445f;
+                float y0 = y1 - 0.245f;
 
                 var card = CreatePanel("ShuCard_" + def.id, rightCard.transform, ColInkBg, ColAntiqueGold);
                 SetRect(card.rectTransform, new Vector2(x0, y0), new Vector2(x1, y1), Vector2.zero, Vector2.zero);
@@ -350,24 +558,32 @@ namespace JiangeTD
                 portraitImg.transform.SetParent(card.transform, false);
                 portraitImg.sprite = LoadPortraitSprite(def.portraitResource);
                 portraitImg.preserveAspect = true;
-                SetRect(portraitImg.rectTransform, new Vector2(0.06f, 0.28f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero);
+                SetRect(portraitImg.rectTransform, new Vector2(0.06f, 0.30f), new Vector2(0.94f, 0.94f), Vector2.zero, Vector2.zero);
 
                 string capturedId = def.id;
                 var inspectBtn = portraitImg.gameObject.AddComponent<Button>();
                 inspectBtn.onClick.AddListener(() =>
                 {
                     _inspectedGeneralId = capturedId;
+                    var prog = PlayerProgressionManager.Instance;
+                    if (prog.IsGeneralUnlocked(capturedId))
+                    {
+                        int targetSlot = _activeDeploySlotIndex >= 0 ? _activeDeploySlotIndex : prog.State.selectedShuGenerals.IndexOf("");
+                        if (targetSlot < 0) targetSlot = 0;
+                        prog.AssignShuGeneralToSlot(targetSlot, capturedId);
+                        _activeDeploySlotIndex = -1;
+                    }
                     AudioManager.Instance?.PlayUiClick();
                     RefreshPrepScreen();
                 });
 
-                var nameLbl = CreateText("GenName", card.transform, def.displayName, _titleFont, 22, ColBrightGold, TextAnchor.MiddleLeft);
-                SetRect(nameLbl.rectTransform, new Vector2(0.08f, 0.15f), new Vector2(0.56f, 0.28f), Vector2.zero, Vector2.zero);
+                var nameLbl = CreateText("GenName", card.transform, def.displayNameEn, _titleFont, 19, ColBrightGold, TextAnchor.MiddleLeft);
+                SetRect(nameLbl.rectTransform, new Vector2(0.06f, 0.16f), new Vector2(0.56f, 0.30f), Vector2.zero, Vector2.zero);
 
-                var badgeLbl = CreateText("Badge", card.transform, "出战中", _bodyFont, 15, ColAntiqueGold, TextAnchor.MiddleRight);
-                SetRect(badgeLbl.rectTransform, new Vector2(0.50f, 0.15f), new Vector2(0.93f, 0.28f), Vector2.zero, Vector2.zero);
+                var badgeLbl = CreateText("Badge", card.transform, "Ready", _bodyFont, 14, ColAntiqueGold, TextAnchor.MiddleRight);
+                SetRect(badgeLbl.rectTransform, new Vector2(0.50f, 0.16f), new Vector2(0.94f, 0.30f), Vector2.zero, Vector2.zero);
 
-                var actBtn = CreateGoldButton("CardActionBtn", card.transform, "上阵", 15, false, () =>
+                var actBtn = CreateGoldButton("CardActionBtn", card.transform, "Deploy", 14, false, () =>
                 {
                     _inspectedGeneralId = capturedId;
                     var prog = PlayerProgressionManager.Instance;
@@ -377,32 +593,42 @@ namespace JiangeTD
                     }
                     else
                     {
-                        prog.ToggleSelectShuGeneral(capturedId);
+                        int targetSlot = _activeDeploySlotIndex >= 0 ? _activeDeploySlotIndex : prog.State.selectedShuGenerals.IndexOf("");
+                        if (targetSlot >= 0)
+                        {
+                            prog.AssignShuGeneralToSlot(targetSlot, capturedId);
+                            _activeDeploySlotIndex = -1;
+                        }
+                        else
+                        {
+                            prog.ToggleSelectShuGeneral(capturedId);
+                        }
                     }
                     AudioManager.Instance?.PlayUiClick();
                     RefreshPrepScreen();
                 });
-                SetRect(actBtn.GetComponent<RectTransform>(), new Vector2(0.07f, 0.02f), new Vector2(0.93f, 0.145f), Vector2.zero, Vector2.zero);
+                SetRect(actBtn.GetComponent<RectTransform>(), new Vector2(0.07f, 0.02f), new Vector2(0.93f, 0.155f), Vector2.zero, Vector2.zero);
 
                 _shuCardWidgets.Add(new GeneralCardWidgets
                 {
                     generalId = def.id,
                     cardBg = card,
                     cardOutline = card.GetComponent<Outline>(),
+                    nameLabel = nameLbl,
                     statusBadge = badgeLbl,
                     actionBtn = actBtn,
                     actionBtnLabel = actBtn.GetComponentInChildren<Text>()
                 });
             }
 
-            // Selected General Skill Detail Bar + Crimson Start Battle Button
+            // Selected General Skill Detail Bar + Crimson Start Battle Button ("Start" / "开始战斗")
             var detailBox = CreatePanel("GeneralSkillDetail", rightCard.transform, new Color(0.05f, 0.06f, 0.08f, 0.96f), ColAntiqueGold);
             SetRect(detailBox.rectTransform, new Vector2(0.025f, 0.025f), new Vector2(0.71f, 0.18f), Vector2.zero, Vector2.zero);
 
-            _selectedDetailText = CreateText("SkillDetailText", detailBox.transform, "", _bodyFont, 18, ColColdWhite, TextAnchor.MiddleLeft);
+            _selectedDetailText = CreateText("SkillDetailText", detailBox.transform, "", _bodyFont, 16, ColColdWhite, TextAnchor.MiddleLeft);
             SetRect(_selectedDetailText.rectTransform, new Vector2(0.03f, 0.06f), new Vector2(0.97f, 0.94f), Vector2.zero, Vector2.zero);
 
-            var startBattleBtn = CreateGoldButton("BtnStartBattle", rightCard.transform, "出征迎敌 · 镇守剑阁", 26, true, () =>
+            var startBattleBtn = CreateGoldButton("BtnStartBattle", rightCard.transform, "Start", 28, true, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 PrepScreenPanel.SetActive(false);
@@ -412,18 +638,20 @@ namespace JiangeTD
                 RefreshAllUI();
             });
             SetRect(startBattleBtn.GetComponent<RectTransform>(), new Vector2(0.73f, 0.03f), new Vector2(0.975f, 0.175f), Vector2.zero, Vector2.zero);
+            _startBattleBtnText = startBattleBtn.GetComponentInChildren<Text>();
         }
 
-        private Text BuildUpgradeRow(Transform parent, float topY, string btnTitle, Action onClick)
+        private Text BuildUpgradeRow(Transform parent, float topY, string btnTitle, out Text btnLabel, Action onClick)
         {
             var row = CreatePanel("Row_" + btnTitle, parent, new Color(0.07f, 0.08f, 0.10f, 0.95f), ColAntiqueGold);
             SetRect(row.rectTransform, new Vector2(0.05f, topY - 0.12f), new Vector2(0.95f, topY), Vector2.zero, Vector2.zero);
 
-            var info = CreateText("Info", row.transform, "", _bodyFont, 17, ColColdWhite, TextAnchor.MiddleLeft);
-            SetRect(info.rectTransform, new Vector2(0.04f, 0.06f), new Vector2(0.66f, 0.94f), Vector2.zero, Vector2.zero);
+            var info = CreateText("Info", row.transform, "", _bodyFont, 16, ColColdWhite, TextAnchor.MiddleLeft);
+            SetRect(info.rectTransform, new Vector2(0.04f, 0.06f), new Vector2(0.64f, 0.94f), Vector2.zero, Vector2.zero);
 
-            var btn = CreateGoldButton("Btn_" + btnTitle, row.transform, btnTitle, 17, false, onClick);
-            SetRect(btn.GetComponent<RectTransform>(), new Vector2(0.68f, 0.16f), new Vector2(0.96f, 0.84f), Vector2.zero, Vector2.zero);
+            var btn = CreateGoldButton("Btn_" + btnTitle, row.transform, btnTitle, 16, false, onClick);
+            SetRect(btn.GetComponent<RectTransform>(), new Vector2(0.66f, 0.16f), new Vector2(0.96f, 0.84f), Vector2.zero, Vector2.zero);
+            btnLabel = btn.GetComponentInChildren<Text>();
             return info;
         }
 
@@ -438,8 +666,8 @@ namespace JiangeTD
             var weiBox = CreatePanel("EnemyWeiGeneralsHud", BattleHudPanel.transform, ColInkBg, ColAntiqueGold);
             SetRect(weiBox.rectTransform, new Vector2(0.015f, 0.02f), new Vector2(0.28f, 0.17f), Vector2.zero, Vector2.zero);
 
-            var weiHeader = CreateText("WeiHudTitle", weiBox.transform, "曹魏进犯三将（随机出战）", _titleFont, 20, new Color(0.55f, 0.78f, 1.0f), TextAnchor.MiddleLeft);
-            SetRect(weiHeader.rectTransform, new Vector2(0.04f, 0.74f), new Vector2(0.96f, 0.97f), Vector2.zero, Vector2.zero);
+            _weiHudHeaderText = CreateText("WeiHudTitle", weiBox.transform, "Wei Vanguard (Random 3)", _titleFont, 19, new Color(0.55f, 0.78f, 1.0f), TextAnchor.MiddleLeft);
+            SetRect(_weiHudHeaderText.rectTransform, new Vector2(0.04f, 0.74f), new Vector2(0.96f, 0.97f), Vector2.zero, Vector2.zero);
 
             _weiGeneralPortraits.Clear();
             _weiGeneralNames.Clear();
@@ -524,8 +752,8 @@ namespace JiangeTD
             SetRect(autoBtn.GetComponent<RectTransform>(), new Vector2(0.07f, 0.52f), new Vector2(0.93f, 0.90f), Vector2.zero, Vector2.zero);
             _autoCastBtnText = autoBtn.GetComponentInChildren<Text>();
 
-            var hint = CreateText("CamHint", ctrlBox.transform, "[A/D] 巡视山路·城门·剑阁\n[滚轮] 缩放战场镜头", _bodyFont, 15, ColMutedAsh, TextAnchor.MiddleCenter);
-            SetRect(hint.rectTransform, new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.48f), Vector2.zero, Vector2.zero);
+            _camHintText = CreateText("CamHint", ctrlBox.transform, "[A/D] Pan Battlefield\n[Scroll] Zoom Camera", _bodyFont, 15, ColMutedAsh, TextAnchor.MiddleCenter);
+            SetRect(_camHintText.rectTransform, new Vector2(0.05f, 0.06f), new Vector2(0.95f, 0.48f), Vector2.zero, Vector2.zero);
         }
 
         // ======================================================================
@@ -559,12 +787,13 @@ namespace JiangeTD
         public void ShowSkillCutInAnimation(GeneralDefinition general, Faction faction)
         {
             if (general == null || SkillCutInPanel == null) return;
-            LastCutInBattleCry = general.battleCry;
+            bool en = IsEn;
+            LastCutInBattleCry = general.GetBattleCry(en);
 
             _cutInPortraitImg.sprite = LoadPortraitSprite(general.portraitResource);
-            string facName = faction == Faction.Shu ? "蜀汉大将" : "曹魏大将";
-            _cutInGeneralNameText.text = $"{facName} · {general.displayName}  【{general.activeSkillName}】";
-            _cutInBattleCryText.text = general.battleCry;
+            string facName = faction == Faction.Shu ? L("Shu Han", "蜀汉大将") : L("Cao Wei", "曹魏大将");
+            _cutInGeneralNameText.text = $"{facName} · {general.GetName(en)}  [{general.GetActiveName(en)}]";
+            _cutInBattleCryText.text = general.GetBattleCry(en);
             _cutInBattleCryText.color = Color.Lerp(general.vfxPrimaryColor, ColBrightGold, 0.35f);
             _cutInAccentStrip.color = faction == Faction.Shu ? ColCrimsonSeal : new Color(0.14f, 0.28f, 0.56f, 0.98f);
 
@@ -609,6 +838,12 @@ namespace JiangeTD
         private void ShowGateBreachBanner()
         {
             if (_gateBreachBanner == null) return;
+            if (_gateBreachBannerText != null)
+            {
+                _gateBreachBannerText.text = L(
+                    "GATE BREACHED! Cao Wei charges into Jiange Pass!",
+                    "城门告破！曹魏军团大呼「冲啊！杀啊！」杀入剑阁防线！");
+            }
             StartCoroutine(ShowBannerRoutine());
         }
 
@@ -628,27 +863,34 @@ namespace JiangeTD
             SettingsModalPanel = modal.gameObject;
             SetRect(modal.rectTransform, new Vector2(0.14f, 0.10f), new Vector2(0.86f, 0.88f), Vector2.zero, Vector2.zero);
 
-            var title = CreateText("SettingsTitle", SettingsModalPanel.transform, "系统设置  |  难度 · 音频 · 键位", _titleFont, 36, ColBrightGold, TextAnchor.MiddleLeft);
-            SetRect(title.rectTransform, new Vector2(0.04f, 0.88f), new Vector2(0.80f, 0.97f), Vector2.zero, Vector2.zero);
+            _settingsTitleText = CreateText("SettingsTitle", SettingsModalPanel.transform, "Settings  |  Difficulty · Audio · Keybinds", _titleFont, 34, ColBrightGold, TextAnchor.MiddleLeft);
+            SetRect(_settingsTitleText.rectTransform, new Vector2(0.04f, 0.88f), new Vector2(0.62f, 0.97f), Vector2.zero, Vector2.zero);
 
-            var closeBtn = CreateGoldButton("BtnCloseSettings", SettingsModalPanel.transform, "保存并返回 [ESC]", 18, true, () =>
+            var modalLangBtn = CreateGoldButton("BtnModalLang", SettingsModalPanel.transform, "Language: English", 17, false, ToggleLanguage);
+            SetRect(modalLangBtn.GetComponent<RectTransform>(), new Vector2(0.63f, 0.89f), new Vector2(0.79f, 0.96f), Vector2.zero, Vector2.zero);
+            _modalLangBtnText = modalLangBtn.GetComponentInChildren<Text>();
+
+            var closeBtn = CreateGoldButton("BtnCloseSettings", SettingsModalPanel.transform, "✕", 24, true, () =>
             {
                 _waitingRebindAction = null;
                 AudioManager.Instance?.PlayUiClick();
                 SettingsModalPanel.SetActive(false);
             });
-            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.80f, 0.89f), new Vector2(0.96f, 0.96f), Vector2.zero, Vector2.zero);
+            closeBtn.GetComponent<Image>().color = new Color(0.75f, 0.12f, 0.12f, 0.98f);
+            SetRect(closeBtn.GetComponent<RectTransform>(), new Vector2(0.91f, 0.895f), new Vector2(0.965f, 0.965f), Vector2.zero, Vector2.zero);
+            _settingsCloseBtnText = closeBtn.GetComponentInChildren<Text>();
+            _settingsCloseBtnText.color = Color.white;
 
             // LEFT COLUMN: Difficulty (Low / Medium / High) + Audio Sliders (BGM / SFX)
-            var diffTitle = CreateText("DiffHeader", SettingsModalPanel.transform, "游戏难度（COC 传奇321电竞攻守阶梯修正）", _titleFont, 24, ColAntiqueGold, TextAnchor.MiddleLeft);
-            SetRect(diffTitle.rectTransform, new Vector2(0.04f, 0.77f), new Vector2(0.48f, 0.84f), Vector2.zero, Vector2.zero);
+            _diffHeaderText = CreateText("DiffHeader", SettingsModalPanel.transform, "Difficulty (COC Legend Stat Scaling)", _titleFont, 23, ColAntiqueGold, TextAnchor.MiddleLeft);
+            SetRect(_diffHeaderText.rectTransform, new Vector2(0.04f, 0.77f), new Vector2(0.48f, 0.84f), Vector2.zero, Vector2.zero);
 
-            string[] diffNames = { "低 (标准)", "中 (进阶)", "高 (传奇)" };
+            string[] diffNames = { "Low", "Medium", "High" };
             for (int i = 0; i < 3; i++)
             {
                 DifficultyLevel lv = (DifficultyLevel)i;
                 float x0 = 0.04f + i * 0.148f;
-                var dBtn = CreateGoldButton("BtnDiff_" + lv, SettingsModalPanel.transform, diffNames[i], 20, false, () =>
+                var dBtn = CreateGoldButton("BtnDiff_" + lv, SettingsModalPanel.transform, diffNames[i], 19, false, () =>
                 {
                     PlayerProgressionManager.Instance.State.difficulty = lv;
                     PlayerProgressionManager.Instance.Save();
@@ -660,13 +902,13 @@ namespace JiangeTD
                 _diffButtons[i] = dBtn;
             }
 
-            _diffRuleDescText = CreateText("DiffRuleDesc", SettingsModalPanel.transform, "", _bodyFont, 17, ColColdWhite, TextAnchor.MiddleLeft);
+            _diffRuleDescText = CreateText("DiffRuleDesc", SettingsModalPanel.transform, "", _bodyFont, 16, ColColdWhite, TextAnchor.MiddleLeft);
             SetRect(_diffRuleDescText.rectTransform, new Vector2(0.04f, 0.53f), new Vector2(0.47f, 0.63f), Vector2.zero, Vector2.zero);
 
-            var audioHeader = CreateText("AudioHeader", SettingsModalPanel.transform, "音频设置", _titleFont, 24, ColAntiqueGold, TextAnchor.MiddleLeft);
-            SetRect(audioHeader.rectTransform, new Vector2(0.04f, 0.42f), new Vector2(0.45f, 0.49f), Vector2.zero, Vector2.zero);
+            _audioHeaderText = CreateText("AudioHeader", SettingsModalPanel.transform, "Audio Volume", _titleFont, 23, ColAntiqueGold, TextAnchor.MiddleLeft);
+            SetRect(_audioHeaderText.rectTransform, new Vector2(0.04f, 0.42f), new Vector2(0.45f, 0.49f), Vector2.zero, Vector2.zero);
 
-            BuildAudioSliderRow(SettingsModalPanel.transform, "背景音乐 (BGM)", 0.30f, out _bgmSlider, out _bgmValueText, val =>
+            BuildAudioSliderRow(SettingsModalPanel.transform, "BGM Volume", 0.30f, out _bgmLabelText, out _bgmSlider, out _bgmValueText, val =>
             {
                 var prog = PlayerProgressionManager.Instance;
                 prog.State.bgmVolume = val;
@@ -675,7 +917,7 @@ namespace JiangeTD
                 _bgmValueText.text = Mathf.RoundToInt(val * 100f) + "%";
             });
 
-            BuildAudioSliderRow(SettingsModalPanel.transform, "战场音效 (SFX)", 0.16f, out _sfxSlider, out _sfxValueText, val =>
+            BuildAudioSliderRow(SettingsModalPanel.transform, "SFX Volume", 0.16f, out _sfxLabelText, out _sfxSlider, out _sfxValueText, val =>
             {
                 var prog = PlayerProgressionManager.Instance;
                 prog.State.sfxVolume = val;
@@ -684,27 +926,29 @@ namespace JiangeTD
                 _sfxValueText.text = Mathf.RoundToInt(val * 100f) + "%";
             });
 
-            // RIGHT COLUMN: Customizable Keybindings ("可以调键位")
-            var keyHeader = CreateText("KeyHeader", SettingsModalPanel.transform, "键位设置（点击右侧按键框后按任意键绑定）", _titleFont, 24, ColAntiqueGold, TextAnchor.MiddleLeft);
-            SetRect(keyHeader.rectTransform, new Vector2(0.52f, 0.77f), new Vector2(0.96f, 0.84f), Vector2.zero, Vector2.zero);
+            // RIGHT COLUMN: Customizable Keybindings
+            _keyHeaderText = CreateText("KeyHeader", SettingsModalPanel.transform, "Keybindings (Click button then press any key)", _titleFont, 23, ColAntiqueGold, TextAnchor.MiddleLeft);
+            SetRect(_keyHeaderText.rectTransform, new Vector2(0.52f, 0.77f), new Vector2(0.96f, 0.84f), Vector2.zero, Vector2.zero);
 
             (string id, string label)[] rows =
             {
-                ("skill1", "大将一技能释放"),
-                ("skill2", "大将二技能释放"),
-                ("skill3", "大将三技能释放"),
-                ("pause",  "战术暂停 / 继续"),
-                ("speed",  "战斗倍速切换"),
-                ("cam",    "战场镜头复位")
+                ("skill1", "General 1 Skill"),
+                ("skill2", "General 2 Skill"),
+                ("skill3", "General 3 Skill"),
+                ("pause",  "Tactical Pause"),
+                ("speed",  "Battle Speed"),
+                ("cam",    "Reset Camera")
             };
 
             _keybindButtonLabels.Clear();
+            _keyRowLabelTexts.Clear();
             for (int i = 0; i < rows.Length; i++)
             {
                 float top = 0.74f - i * 0.11f;
                 string actId = rows[i].id;
-                var rLbl = CreateText("KeyLbl_" + actId, SettingsModalPanel.transform, rows[i].label, _bodyFont, 19, ColColdWhite, TextAnchor.MiddleLeft);
+                var rLbl = CreateText("KeyLbl_" + actId, SettingsModalPanel.transform, rows[i].label, _bodyFont, 18, ColColdWhite, TextAnchor.MiddleLeft);
                 SetRect(rLbl.rectTransform, new Vector2(0.52f, top - 0.09f), new Vector2(0.76f, top), Vector2.zero, Vector2.zero);
+                _keyRowLabelTexts.Add(rLbl);
 
                 var kBtn = CreateGoldButton("KeyBtn_" + actId, SettingsModalPanel.transform, "[Q]", 19, false, () =>
                 {
@@ -717,10 +961,10 @@ namespace JiangeTD
             }
         }
 
-        private void BuildAudioSliderRow(Transform parent, string title, float y0, out Slider slider, out Text valText, Action<float> onChanged)
+        private void BuildAudioSliderRow(Transform parent, string title, float y0, out Text labelText, out Slider slider, out Text valText, Action<float> onChanged)
         {
-            var lbl = CreateText("Lbl_" + title, parent, title, _bodyFont, 19, ColColdWhite, TextAnchor.MiddleLeft);
-            SetRect(lbl.rectTransform, new Vector2(0.04f, y0), new Vector2(0.21f, y0 + 0.09f), Vector2.zero, Vector2.zero);
+            labelText = CreateText("Lbl_" + title, parent, title, _bodyFont, 18, ColColdWhite, TextAnchor.MiddleLeft);
+            SetRect(labelText.rectTransform, new Vector2(0.04f, y0), new Vector2(0.21f, y0 + 0.09f), Vector2.zero, Vector2.zero);
 
             var sliderGo = new GameObject("Slider_" + title);
             var srt = sliderGo.AddComponent<RectTransform>();
@@ -762,7 +1006,7 @@ namespace JiangeTD
             _resultBodyText = CreateText("ResultBody", ResultModalPanel.transform, "", _bodyFont, 22, ColColdWhite, TextAnchor.MiddleCenter);
             SetRect(_resultBodyText.rectTransform, new Vector2(0.08f, 0.30f), new Vector2(0.92f, 0.68f), Vector2.zero, Vector2.zero);
 
-            var btnPrep = CreateGoldButton("BtnReturnPrep", ResultModalPanel.transform, "返回军备强化与招募", 21, false, () =>
+            var btnPrep = CreateGoldButton("BtnReturnPrep", ResultModalPanel.transform, "Upgrades & Generals", 20, false, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 ResultModalPanel.SetActive(false);
@@ -770,8 +1014,9 @@ namespace JiangeTD
                 RefreshAllUI();
             });
             SetRect(btnPrep.GetComponent<RectTransform>(), new Vector2(0.10f, 0.08f), new Vector2(0.47f, 0.23f), Vector2.zero, Vector2.zero);
+            _resultPrepBtnText = btnPrep.GetComponentInChildren<Text>();
 
-            var btnRetry = CreateGoldButton("BtnReplay", ResultModalPanel.transform, "再次迎战曹军", 21, true, () =>
+            var btnRetry = CreateGoldButton("BtnReplay", ResultModalPanel.transform, "Battle Again", 20, true, () =>
             {
                 AudioManager.Instance?.PlayUiClick();
                 ResultModalPanel.SetActive(false);
@@ -781,6 +1026,7 @@ namespace JiangeTD
                 RefreshAllUI();
             });
             SetRect(btnRetry.GetComponent<RectTransform>(), new Vector2(0.53f, 0.08f), new Vector2(0.90f, 0.23f), Vector2.zero, Vector2.zero);
+            _resultReplayBtnText = btnRetry.GetComponentInChildren<Text>();
         }
 
         private void HandleBattleEnded(BattleState finalState, LootReward loot)
@@ -788,23 +1034,24 @@ namespace JiangeTD
             if (ResultModalPanel == null) return;
             ResultModalPanel.SetActive(true);
 
+            if (_resultPrepBtnText != null) _resultPrepBtnText.text = L("Upgrades & Generals", "返回军备强化与招募");
+            if (_resultReplayBtnText != null) _resultReplayBtnText.text = L("Battle Again", "再次迎战曹军");
+
             if (finalState == BattleState.Victory && loot != null)
             {
-                _resultTitleText.text = "剑阁大捷 · 曹军败退！";
+                _resultTitleText.text = L("VICTORY AT JIANGE PASS!", "剑阁大捷 · 曹军败退！");
                 _resultTitleText.color = ColBrightGold;
-                _resultBodyText.text =
-                    $"成功全歼进犯曹魏军团，守住剑阁天险！\n\n" +
-                    $"【战利品掉落】\n" +
-                    $"木材 +{loot.wood}    铁矿 +{loot.iron}    金币 +{loot.gold}\n" +
-                    $"（可用于升级军队攻/防/血，招募新大将与扩充兵力）";
+                _resultBodyText.text = IsEn
+                    ? $"All invading Cao Wei forces annihilated!\n\n[Loot Rewards]\nWood +{loot.wood}    Iron +{loot.iron}    Gold +{loot.gold}\n(Use Wood & Iron to upgrade ATK/DEF/HP, Gold to recruit Generals & expand troops)"
+                    : $"成功全歼进犯曹魏军团，守住剑阁天险！\n\n【战利品掉落】\n木材 +{loot.wood}    铁矿 +{loot.iron}    金币 +{loot.gold}\n（可用于升级军队攻/防/血，招募新大将与扩充兵力）";
             }
             else
             {
-                _resultTitleText.text = "剑阁失守 · GAME OVER";
+                _resultTitleText.text = L("JIANGE BREACHED · GAME OVER", "剑阁失守 · GAME OVER");
                 _resultTitleText.color = new Color(0.95f, 0.32f, 0.26f, 1f);
-                _resultBodyText.text =
-                    "曹魏军团突破剑阁关隘防线，蜀汉战败！\n\n" +
-                    "建议返回军备界面强化军队攻防生命、调整出战大将克制阵容后再战。";
+                _resultBodyText.text = IsEn
+                    ? "Cao Wei forces broke through Jiange Pass! Shu Han defeated.\n\nReturn to Upgrades to strengthen your army and adjust your 3 Generals."
+                    : "曹魏军团突破剑阁关隘防线，蜀汉战败！\n\n建议返回军备界面强化军队攻防生命、调整出战大将克制阵容后再战。";
             }
             RefreshTopBar();
         }
@@ -827,21 +1074,27 @@ namespace JiangeTD
             var s = prog.State;
 
             if (_resourceText != null)
-                _resourceText.text = $"木材: {s.wood}    铁矿: {s.iron}    金币: {s.gold}";
+                _resourceText.text = IsEn
+                    ? $"Wood: {s.wood}   Iron: {s.iron}   Gold: {s.gold}"
+                    : $"木材: {s.wood}    铁矿: {s.iron}    金币: {s.gold}";
 
             if (_difficultyBadgeText != null)
             {
-                string dn = s.difficulty == DifficultyLevel.Low ? "低 (标准)"
-                    : (s.difficulty == DifficultyLevel.Medium ? "中 (进阶)" : "高 (传奇)");
-                _difficultyBadgeText.text = $"难度：{dn}";
+                string dn = IsEn
+                    ? (s.difficulty == DifficultyLevel.Low ? "Low" : (s.difficulty == DifficultyLevel.Medium ? "Med" : "High"))
+                    : (s.difficulty == DifficultyLevel.Low ? "低 (标准)" : (s.difficulty == DifficultyLevel.Medium ? "中 (进阶)" : "高 (传奇)"));
+                _difficultyBadgeText.text = L($"Diff: {dn}", $"难度：{dn}");
             }
+
+            if (_prepBtnText != null) _prepBtnText.text = L("Prepare", "备战/强化");
+            if (_langBtnText != null) _langBtnText.text = IsEn ? "ENG / 中文" : "中文 / ENG";
 
             if (BattleManager.Instance != null)
             {
                 if (_speedBtnText != null)
-                    _speedBtnText.text = $"{BattleManager.Instance.BattleSpeedMultiplier:0}x 倍速";
+                    _speedBtnText.text = $"{BattleManager.Instance.BattleSpeedMultiplier:0}x " + L("Speed", "倍速");
                 if (_pauseBtnText != null)
-                    _pauseBtnText.text = BattleManager.Instance.IsPaused ? "继续" : "暂停";
+                    _pauseBtnText.text = BattleManager.Instance.IsPaused ? L("Resume", "继续") : L("Pause", "暂停");
             }
         }
 
@@ -850,17 +1103,98 @@ namespace JiangeTD
             var prog = PlayerProgressionManager.Instance;
             if (prog == null || PrepScreenPanel == null) return;
 
+            if (_prepHeaderText != null)
+                _prepHeaderText.text = L("Jiange Pass · Upgrades & General Selection", "剑阁风云 · 军备强化与点将出征");
+            if (_prepSubText != null)
+                _prepSubText.text = L("Ambush Mountain Road · Defend Gate · Hold Jiange Pass", "左路蜀道设伏 · 中门拒守冲车 · 死守剑阁天险（曹军突破剑阁即战败）");
+            if (_leftUpgradeHeaderText != null)
+                _leftUpgradeHeaderText.text = L("— Army Upgrades —", "— 军备强化 —");
+            if (_rightGeneralsHeaderText != null)
+                _rightGeneralsHeaderText.text = L("— 3 Active Slots (Click '+' then pick below) —", "— 点将出征（点击上方 '+' 槽位再选下方大将）—");
+            if (_startBattleBtnText != null)
+                _startBattleBtnText.text = L("Start", "开始战斗");
+
+            // Update Level 1 / 2 / 3 Selector Buttons
+            for (int lv = 1; lv <= 3; lv++)
+            {
+                var lb = _levelButtons[lv - 1];
+                if (lb == null) continue;
+                bool unlocked = lv <= prog.State.maxUnlockedLevel;
+                bool active = lv == prog.State.currentLevel;
+                lb.GetComponent<Image>().color = active ? ColCrimsonSeal : (unlocked ? ColCardSlate : new Color(0.07f, 0.07f, 0.08f, 0.7f));
+                var lTxt = lb.GetComponentInChildren<Text>();
+                if (lTxt != null)
+                {
+                    lTxt.text = unlocked ? L($"Lv.{lv}", $"第{lv}关") : L($"Lv.{lv} 🔒", $"第{lv}关🔒");
+                    lTxt.color = unlocked ? ColBrightGold : ColMutedAsh;
+                }
+            }
+
+            // Update Top 3 Deployment Slots (showing General portrait OR '+' when empty)
+            for (int sIdx = 0; sIdx < 3; sIdx++)
+            {
+                var sw = _deploySlots[sIdx];
+                if (sw == null) continue;
+                string gId = sIdx < prog.State.selectedShuGenerals.Count ? prog.State.selectedShuGenerals[sIdx] : "";
+                var def = !string.IsNullOrEmpty(gId) ? GeneralDatabase.GetById(gId) : null;
+                bool isEditing = _activeDeploySlotIndex == sIdx;
+
+                sw.bg.color = isEditing ? ColCardSelected : ColInkBg;
+                if (sw.outline != null)
+                    sw.outline.effectColor = isEditing ? ColBrightGold : ColAntiqueGold;
+
+                if (def != null)
+                {
+                    sw.portrait.gameObject.SetActive(true);
+                    sw.portrait.sprite = LoadPortraitSprite(def.portraitResource);
+                    sw.plusSignText.gameObject.SetActive(false);
+                    sw.nameText.text = def.GetName(IsEn);
+                    sw.slotBadgeText.text = isEditing
+                        ? L("Pick below or click again to clear", "点击下方大将替换 / 再点清空")
+                        : L($"Slot {sIdx + 1} · {def.GetActiveName(IsEn)}", $"出战位{sIdx + 1} · {def.GetActiveName(IsEn)}");
+                }
+                else
+                {
+                    sw.portrait.gameObject.SetActive(false);
+                    sw.plusSignText.gameObject.SetActive(true);
+                    sw.nameText.text = L($"Slot {sIdx + 1} (Empty)", $"出战位 {sIdx + 1} (空)");
+                    sw.slotBadgeText.text = isEditing
+                        ? L("Now select a General below!", "请点击下方大将上阵！")
+                        : L("Click '+' to deploy", "点击 '+' 选择大将");
+                }
+            }
+
+            if (_atkUpgradeBtnText != null) _atkUpgradeBtnText.text = L("Upgrade ATK", "强化攻击");
+            if (_defUpgradeBtnText != null) _defUpgradeBtnText.text = L("Upgrade DEF", "强化防御");
+            if (_hpUpgradeBtnText != null) _hpUpgradeBtnText.text = L("Upgrade HP", "强化生命");
+            if (_armyExpandBtnText != null) _armyExpandBtnText.text = L("Expand Army", "扩充兵力");
+
+            if (_counterInfoText != null)
+            {
+                _counterInfoText.text = IsEn
+                    ? "[Unit Counters & Base HP]\nCavalry(100) > Shield(200) > Archer(80)\nArcher(80) > Spearman(150) > Cavalry(100)\nAll Units > Siege Ram(4500 HP / 2000 Gate Dmg)\nGenerals(2000 HP / 10s CD) · City Gate(20000 HP)"
+                    : "【三战兵种克制与基础兵力】\n骑兵(100) → 克盾兵(200) → 克弓兵(80)\n弓兵(80) → 克枪兵(150) → 克骑兵(100)\n全战兵克器械(重甲攻城车4500血/撞门2000血)\n大将(2000血/双技能10秒CD) · 城门(20000血)";
+            }
+
             prog.GetAttackUpgradeCost(out int aw, out int ai);
-            _atkUpgradeInfoText.text = $"全军攻击 Lv.{prog.State.attackUpgradeLevel} (+{prog.State.attackUpgradeLevel * 8}%)\n消耗: 木材 {aw} / 铁 {ai}";
+            _atkUpgradeInfoText.text = IsEn
+                ? $"Army ATK Lv.{prog.State.attackUpgradeLevel} (+{prog.State.attackUpgradeLevel * 8}%)\nCost: Wood {aw} / Iron {ai}"
+                : $"全军攻击 Lv.{prog.State.attackUpgradeLevel} (+{prog.State.attackUpgradeLevel * 8}%)\n消耗: 木材 {aw} / 铁 {ai}";
 
             prog.GetDefenseUpgradeCost(out int dw, out int di);
-            _defUpgradeInfoText.text = $"全军防御 Lv.{prog.State.defenseUpgradeLevel} (+{prog.State.defenseUpgradeLevel * 8}%)\n消耗: 木材 {dw} / 铁 {di}";
+            _defUpgradeInfoText.text = IsEn
+                ? $"Army DEF Lv.{prog.State.defenseUpgradeLevel} (+{prog.State.defenseUpgradeLevel * 8}%)\nCost: Wood {dw} / Iron {di}"
+                : $"全军防御 Lv.{prog.State.defenseUpgradeLevel} (+{prog.State.defenseUpgradeLevel * 8}%)\n消耗: 木材 {dw} / 铁 {di}";
 
             prog.GetHealthUpgradeCost(out int hw, out int hi);
-            _hpUpgradeInfoText.text = $"全军生命 Lv.{prog.State.healthUpgradeLevel} (+{prog.State.healthUpgradeLevel * 10}%)\n消耗: 木材 {hw} / 铁 {hi}";
+            _hpUpgradeInfoText.text = IsEn
+                ? $"Army HP Lv.{prog.State.healthUpgradeLevel} (+{prog.State.healthUpgradeLevel * 10}%)\nCost: Wood {hw} / Iron {hi}"
+                : $"全军生命 Lv.{prog.State.healthUpgradeLevel} (+{prog.State.healthUpgradeLevel * 10}%)\n消耗: 木材 {hw} / 铁 {hi}";
 
             int armyGold = prog.GetExpandArmyGoldCost();
-            _armyExpandInfoText.text = $"驻防扩编 Lv.{prog.State.extraArmyCountLevel} (+{prog.State.extraArmyCountLevel * 2}队)\n消耗: 金币 {armyGold}";
+            _armyExpandInfoText.text = IsEn
+                ? $"Army Size Lv.{prog.State.extraArmyCountLevel} (+{prog.State.extraArmyCountLevel * 2} squads)\nCost: Gold {armyGold}"
+                : $"驻防扩编 Lv.{prog.State.extraArmyCountLevel} (+{prog.State.extraArmyCountLevel * 2}队)\n消耗: 金币 {armyGold}";
 
             foreach (var cw in _shuCardWidgets)
             {
@@ -871,32 +1205,36 @@ namespace JiangeTD
                 cw.cardBg.color = selected ? ColCardSelected : ColInkBg;
                 if (cw.cardOutline != null)
                     cw.cardOutline.effectColor = selected ? ColBrightGold : new Color(0.45f, 0.38f, 0.22f, 0.75f);
+                if (cw.nameLabel != null)
+                    cw.nameLabel.text = GetGeneralNameLoc(def);
 
                 if (!unlocked)
                 {
-                    cw.statusBadge.text = "未招募";
+                    cw.statusBadge.text = L("Locked", "未招募");
                     cw.statusBadge.color = ColMutedAsh;
-                    cw.actionBtnLabel.text = $"招募 ({def.recruitGoldCost}金)";
+                    cw.actionBtnLabel.text = L($"Recruit ({def.recruitGoldCost}G)", $"招募 ({def.recruitGoldCost}金)");
                 }
                 else if (selected)
                 {
-                    cw.statusBadge.text = "★ 出战";
+                    cw.statusBadge.text = L("★ Active", "★ 出战");
                     cw.statusBadge.color = ColBrightGold;
-                    cw.actionBtnLabel.text = "下阵";
+                    cw.actionBtnLabel.text = L("Remove", "下阵");
                 }
                 else
                 {
-                    cw.statusBadge.text = "待命";
+                    cw.statusBadge.text = L("Ready", "待命");
                     cw.statusBadge.color = ColColdWhite;
-                    cw.actionBtnLabel.text = "选为出战";
+                    cw.actionBtnLabel.text = L("Select", "选为出战");
                 }
             }
 
             var inspected = GeneralDatabase.GetById(_inspectedGeneralId) ?? GeneralDatabase.ShuGenerals[0];
-            _selectedDetailText.text =
-                $"【{inspected.displayName} · {inspected.courtesyTitle}】 (已选出战 {prog.State.selectedShuGenerals.Count}/3)\n" +
-                $"主动技能【{inspected.activeSkillName}】(CD: 10秒) — 呐喊：「{inspected.battleCry}」 {inspected.activeSkillDesc}\n" +
-                $"被动技能【{inspected.passiveSkillName}】 — {inspected.passiveSkillDesc}";
+            int deployedCount = 0;
+            foreach (var sg in prog.State.selectedShuGenerals) if (!string.IsNullOrEmpty(sg)) deployedCount++;
+
+            _selectedDetailText.text = IsEn
+                ? $"[{inspected.GetName(true)} · {inspected.GetTitle(true)}] (Deployed {deployedCount}/3)\nActive [{inspected.GetActiveName(true)}] (CD: 10s) — Cry: \"{inspected.GetBattleCry(true)}\" | {inspected.GetActiveDesc(true)}\nPassive [{inspected.GetPassiveName(true)}] — {inspected.GetPassiveDesc(true)}"
+                : $"【{inspected.displayName} · {inspected.courtesyTitle}】 (已选出战 {deployedCount}/3)\n主动技能【{inspected.activeSkillName}】(CD: 10秒) — 呐喊：「{inspected.battleCry}」 {inspected.activeSkillDesc}\n被动技能【{inspected.passiveSkillName}】 — {inspected.passiveSkillDesc}";
         }
 
         private void RefreshBattleHudStatic()
@@ -905,8 +1243,14 @@ namespace JiangeTD
             var bm = BattleManager.Instance;
             if (prog == null) return;
 
+            if (_weiHudHeaderText != null)
+                _weiHudHeaderText.text = L("Wei Vanguard (Random 3)", "曹魏进犯三将（随机出战）");
+            if (_camHintText != null)
+                _camHintText.text = L("[A/D] Pan Battlefield\n[Scroll] Zoom Camera", "[A/D] 巡视山路·城门·剑阁\n[滚轮] 缩放战场镜头");
             if (_autoCastBtnText != null)
-                _autoCastBtnText.text = prog.State.autoCastShuSkills ? "自动技能：开" : "自动技能：关";
+                _autoCastBtnText.text = prog.State.autoCastShuSkills
+                    ? L("Auto Skill: ON", "自动技能：开")
+                    : L("Auto Skill: OFF", "自动技能：关");
 
             if (bm == null) return;
 
@@ -918,7 +1262,9 @@ namespace JiangeTD
                     var wg = bm.ActiveWeiGenerals[i];
                     _weiGeneralPortraits[i].gameObject.SetActive(true);
                     _weiGeneralPortraits[i].sprite = LoadPortraitSprite(wg.portraitResource);
-                    _weiGeneralNames[i].text = wg.displayName;
+                    _weiGeneralPortraits[i].color = Color.white;
+                    _weiGeneralNames[i].text = GetGeneralNameLoc(wg);
+                    _weiGeneralNames[i].color = ColColdWhite;
                 }
                 else
                 {
@@ -943,7 +1289,7 @@ namespace JiangeTD
                     var sg = bm.ActiveShuGenerals[i];
                     slot.root.SetActive(true);
                     slot.portrait.sprite = LoadPortraitSprite(sg.portraitResource);
-                    slot.nameText.text = sg.displayName;
+                    slot.nameText.text = GetGeneralNameLoc(sg);
                 }
                 else
                 {
@@ -959,10 +1305,17 @@ namespace JiangeTD
 
             if (_gateAndWaveStatusText != null && bm.CityGate != null)
             {
-                string gateStr = bm.CityGate.IsBreached
-                    ? "城门已破 (死守剑阁!)"
-                    : $"中路城门 {(int)bm.CityGate.CurrentHp}/{(int)bm.CityGate.MaxHp}";
-                _gateAndWaveStatusText.text = $"第 {Mathf.Max(1, bm.CurrentWave)}/{bm.TotalWaves} 波曹军   |   {gateStr}";
+                if (bm.CurrentState == BattleState.Preparation)
+                {
+                    _gateAndWaveStatusText.text = L("Battle of Jiange · Preparation", "剑阁守御战 · 备战整军");
+                }
+                else
+                {
+                    string gateStr = bm.CityGate.IsBreached
+                        ? L("Gate Breached (Hold Jiange!)", "城门已破 (死守剑阁!)")
+                        : L($"Gate {(int)bm.CityGate.CurrentHp}/{(int)bm.CityGate.MaxHp}", $"中路城门 {(int)bm.CityGate.CurrentHp}/{(int)bm.CityGate.MaxHp}");
+                    _gateAndWaveStatusText.text = L($"Lv.{bm.CurrentLevel} Wave {Mathf.Max(1, bm.CurrentWave)}/{bm.TotalWaves}  |  {gateStr}", $"第{bm.CurrentLevel}关 第{Mathf.Max(1, bm.CurrentWave)}/{bm.TotalWaves}波  |  {gateStr}");
+                }
             }
 
             if (BattleHudPanel == null || !BattleHudPanel.activeSelf) return;
@@ -976,20 +1329,40 @@ namespace JiangeTD
                 {
                     slot.cooldownOverlay.fillAmount = 1f;
                     slot.cooldownOverlay.gameObject.SetActive(true);
-                    slot.skillAndCdText.text = "已阵亡";
+                    slot.skillAndCdText.text = L("Fallen", "已阵亡");
                     continue;
                 }
 
                 float cd = unit.ActiveSkillCooldownRemaining;
+                string skName = GetSkillNameLoc(unit.GeneralDef);
                 if (cd > 0.05f)
                 {
                     slot.cooldownOverlay.gameObject.SetActive(true);
-                    slot.skillAndCdText.text = $"{unit.GeneralDef.activeSkillName}\n冷却: {cd:0.0}秒";
+                    slot.skillAndCdText.text = IsEn ? $"{skName}\nCD: {cd:0.0}s" : $"{skName}\n冷却: {cd:0.0}秒";
                 }
                 else
                 {
                     slot.cooldownOverlay.gameObject.SetActive(false);
-                    slot.skillAndCdText.text = $"{unit.GeneralDef.activeSkillName}\n★ 点击释放";
+                    slot.skillAndCdText.text = IsEn ? $"{skName}\n★ Ready" : $"{skName}\n★ 点击释放";
+                }
+            }
+
+            // 同步曹魏大将头像状态：阵亡后像蜀汉大将一样变成暗灰色并标注「已阵亡 / Fallen」
+            for (int i = 0; i < _weiGeneralPortraits.Count; i++)
+            {
+                if (i >= bm.ActiveWeiGeneralUnits.Count) continue;
+                var weiUnit = bm.ActiveWeiGeneralUnits[i];
+                if (weiUnit != null && weiUnit.IsDead)
+                {
+                    _weiGeneralPortraits[i].color = new Color(0.24f, 0.24f, 0.26f, 0.85f);
+                    _weiGeneralNames[i].text = GetGeneralNameLoc(weiUnit.GeneralDef) + L(" (Dead)", " (阵亡)");
+                    _weiGeneralNames[i].color = ColMutedAsh;
+                }
+                else if (weiUnit != null)
+                {
+                    _weiGeneralPortraits[i].color = Color.white;
+                    _weiGeneralNames[i].text = GetGeneralNameLoc(weiUnit.GeneralDef);
+                    _weiGeneralNames[i].color = ColColdWhite;
                 }
             }
         }
@@ -1000,18 +1373,43 @@ namespace JiangeTD
             if (prog == null || SettingsModalPanel == null) return;
             var s = prog.State;
 
+            if (_settingsTitleText != null) _settingsTitleText.text = L("Settings  |  Difficulty · Audio · Keybinds", "系统设置  |  难度 · 音频 · 键位");
+            if (_modalLangBtnText != null) _modalLangBtnText.text = IsEn ? "Language: ENG" : "语言：中文";
+            if (_settingsCloseBtnText != null) _settingsCloseBtnText.text = "✕";
+            if (_diffHeaderText != null) _diffHeaderText.text = L("Difficulty (COC Legend Stat Scaling)", "游戏难度（COC 传奇321电竞攻守阶梯修正）");
+            if (_audioHeaderText != null) _audioHeaderText.text = L("Audio Volume", "音频设置");
+            if (_bgmLabelText != null) _bgmLabelText.text = L("BGM Volume", "背景音乐 (BGM)");
+            if (_sfxLabelText != null) _sfxLabelText.text = L("SFX Volume", "战场音效 (SFX)");
+            if (_keyHeaderText != null) _keyHeaderText.text = L("Keybindings (Click button then press key)", "键位设置（点击右侧按键框后按任意键绑定）");
+
+            string[] diffBtnTxts = IsEn
+                ? new[] { "Low (100%)", "Med (90/110%)", "High (80/125%)" }
+                : new[] { "低 (标准)", "中 (进阶)", "高 (传奇)" };
+
             for (int i = 0; i < 3; i++)
             {
                 bool active = (int)s.difficulty == i;
                 if (_diffButtons[i] != null)
+                {
                     _diffButtons[i].GetComponent<Image>().color = active ? ColCrimsonSeal : ColCardSlate;
+                    _diffButtons[i].GetComponentInChildren<Text>().text = diffBtnTxts[i];
+                }
+            }
+
+            string[] keyLabels = IsEn
+                ? new[] { "General 1 Skill", "General 2 Skill", "General 3 Skill", "Tactical Pause", "Battle Speed", "Reset Camera" }
+                : new[] { "大将一技能释放", "大将二技能释放", "大将三技能释放", "战术暂停 / 继续", "战斗倍速切换", "战场镜头复位" };
+            for (int i = 0; i < _keyRowLabelTexts.Count && i < keyLabels.Length; i++)
+            {
+                if (_keyRowLabelTexts[i] != null) _keyRowLabelTexts[i].text = keyLabels[i];
             }
 
             CombatRules.GetDifficultyMultipliers(s.difficulty, out float atkM, out float defM, out float lootM);
             if (_diffRuleDescText != null)
             {
-                _diffRuleDescText.text =
-                    $"当前修正：进攻曹军数值 {Mathf.RoundToInt(atkM * 100)}%  |  守城蜀军数值 {Mathf.RoundToInt(defM * 100)}%  |  战利品掉落 {lootM:0.0}x";
+                _diffRuleDescText.text = IsEn
+                    ? $"Scaling: Wei ATK/HP {Mathf.RoundToInt(atkM * 100)}%  |  Shu ATK/HP {Mathf.RoundToInt(defM * 100)}%  |  Loot {lootM:0.0}x"
+                    : $"当前修正：进攻曹军数值 {Mathf.RoundToInt(atkM * 100)}%  |  守城蜀军数值 {Mathf.RoundToInt(defM * 100)}%  |  战利品掉落 {lootM:0.0}x";
             }
 
             if (_bgmSlider != null) _bgmSlider.SetValueWithoutNotify(s.bgmVolume);

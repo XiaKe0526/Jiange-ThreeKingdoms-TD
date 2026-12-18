@@ -39,6 +39,9 @@ namespace JiangeTD
         private void BuildVisualModel()
         {
             if (_visualRoot != null) Destroy(_visualRoot.gameObject);
+            _debrisChunks.Clear();
+            _doorL = null;
+            _doorR = null;
 
             var prefab = Resources.Load<GameObject>("Models/Prop_CityGate");
             if (prefab != null)
@@ -88,51 +91,54 @@ namespace JiangeTD
 
         private void BuildWorldHealthBar()
         {
+            if (_hpBarRoot != null) Destroy(_hpBarRoot.gameObject);
+
             var rootGo = new GameObject("GateBossHpBar");
             rootGo.transform.SetParent(transform, false);
-            rootGo.transform.localPosition = new Vector3(0f, 8.8f, 0f);
+            rootGo.transform.localPosition = new Vector3(0f, 8.9f, 0f);
             _hpBarRoot = rootGo.transform;
 
             var bg = GameObject.CreatePrimitive(PrimitiveType.Quad);
             bg.name = "HpBg";
             Destroy(bg.GetComponent<Collider>());
             bg.transform.SetParent(_hpBarRoot, false);
-            bg.transform.localScale = new Vector3(5.6f, 0.55f, 1f);
+            bg.transform.localScale = new Vector3(6.2f, 0.78f, 1f);
             var bgMat = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color"));
-            bgMat.color = new Color(0.08f, 0.08f, 0.09f, 0.92f);
+            bgMat.color = new Color(0.10f, 0.04f, 0.04f, 0.94f);
             bg.GetComponent<MeshRenderer>().material = bgMat;
 
             var fillPivot = new GameObject("HpFillPivot");
             fillPivot.transform.SetParent(_hpBarRoot, false);
-            fillPivot.transform.localPosition = new Vector3(-2.72f, 0f, -0.02f);
+            fillPivot.transform.localPosition = new Vector3(-3.02f, 0f, -0.02f);
             _hpFillBar = fillPivot.transform;
 
             var fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
             fill.name = "HpFill";
             Destroy(fill.GetComponent<Collider>());
             fill.transform.SetParent(_hpFillBar, false);
-            fill.transform.localPosition = new Vector3(2.72f, 0f, 0f);
-            fill.transform.localScale = new Vector3(5.44f, 0.40f, 1f);
+            fill.transform.localPosition = new Vector3(3.02f, 0f, 0f);
+            fill.transform.localScale = new Vector3(6.04f, 0.62f, 1f);
             var fillMat = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color"));
-            fillMat.color = new Color(0.86f, 0.68f, 0.24f, 0.98f);
+            fillMat.color = new Color(0.84f, 0.11f, 0.11f, 0.98f); // 鲜明红色血条
             fill.GetComponent<MeshRenderer>().material = fillMat;
 
             var lblGo = new GameObject("GateHpText");
             lblGo.transform.SetParent(_hpBarRoot, false);
-            lblGo.transform.localPosition = new Vector3(0f, 0.65f, -0.03f);
+            lblGo.transform.localPosition = new Vector3(0f, 0f, -0.04f); // 血条内部居中显示剩余血量
             _hpLabel = lblGo.AddComponent<TextMesh>();
-            var font = Resources.Load<Font>("Fonts/TitleCalligraphy");
+            var font = Resources.Load<Font>("Fonts/BodyOrientalSerif") ?? Resources.Load<Font>("Fonts/TitleCalligraphy");
             if (font != null)
             {
                 _hpLabel.font = font;
                 var mr = lblGo.GetComponent<MeshRenderer>();
                 if (mr != null) mr.sharedMaterial = font.material;
             }
-            _hpLabel.fontSize = 160;
+            _hpLabel.fontSize = 140;
             _hpLabel.fontStyle = FontStyle.Bold;
-            _hpLabel.characterSize = 0.036f;
+            _hpLabel.characterSize = 0.030f;
             _hpLabel.anchor = TextAnchor.MiddleCenter;
-            _hpLabel.color = new Color(0.98f, 0.88f, 0.58f, 1f);
+            _hpLabel.alignment = TextAlignment.Center;
+            _hpLabel.color = new Color(1.0f, 0.92f, 0.16f, 1.0f); // 血条内亮黄色文字
         }
 
         private void LateUpdate()
@@ -200,9 +206,10 @@ namespace JiangeTD
             }
             if (_hpLabel != null)
             {
+                bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
                 _hpLabel.text = IsBreached
-                    ? "城门已破 (0 / 20000)"
-                    : $"城门 {(int)CurrentHp} / {(int)MaxHp}";
+                    ? (en ? "Gate Breached (0 / 20000)" : "城门已破 (0 / 20000)")
+                    : (en ? $"City Gate {(int)CurrentHp} / {(int)MaxHp}" : $"城门 {(int)CurrentHp} / {(int)MaxHp}");
             }
         }
 

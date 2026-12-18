@@ -13,6 +13,7 @@ namespace JiangeTD
         public bool IsGeneral => Type == UnitType.General && GeneralDef != null;
         public bool IsOnHighCliff { get; private set; }
         public bool IsStationaryDefender { get; private set; }
+        public bool IsElite { get; private set; }
 
         public float BaseHp { get; private set; }
         public float MaxHp { get; private set; }
@@ -38,6 +39,8 @@ namespace JiangeTD
         private float _burnDps;
         private float _burnTickAccum;
         private float _chargeSpeedBonusTimer;
+        private bool _siegeRamBurnVfxActive;
+        public bool IsSiegeRamBurningVfxActive => _siegeRamBurnVfxActive;
 
         private Transform _visualRoot;
         private Transform _weaponArm;
@@ -47,6 +50,7 @@ namespace JiangeTD
 
         private Transform _hpBarRoot;
         private Transform _hpFillPivot;
+        private Material _hpFillMat;
         private TextMesh _nameAndHpLabel;
         private float _animPhase;
 
@@ -64,29 +68,34 @@ namespace JiangeTD
             float speedBonusMult,
             float atkSpeedBonusMult,
             float rangeBonusMult,
-            GeneralDefinition generalDef = null)
+            GeneralDefinition generalDef = null,
+            bool isElite = false)
         {
             UnitFaction = faction;
             Type = unitType;
             GeneralDef = generalDef;
             IsOnHighCliff = isOnHighCliff;
             IsStationaryDefender = isStationaryDefender;
+            IsElite = isElite;
             LaneOffsetZ = laneOffsetZ;
             GroundElevationY = spawnPos.y;
             transform.position = spawnPos;
 
+            float eliteHp = isElite ? 1.60f : 1.0f;
+            float eliteAtk = isElite ? 1.35f : 1.0f;
+
             BaseHp = CombatRules.GetBaseHp(unitType);
-            MaxHp = Mathf.Round(BaseHp * statScaleMult * hpBonusMult);
+            MaxHp = Mathf.Round(BaseHp * statScaleMult * hpBonusMult * eliteHp);
             CurrentHp = MaxHp;
 
-            AttackStat = CombatRules.GetBaseAttack(unitType) * statScaleMult * atkBonusMult;
+            AttackStat = CombatRules.GetBaseAttack(unitType) * statScaleMult * atkBonusMult * eliteAtk;
             DefenseStat = CombatRules.GetBaseDefense(unitType) * statScaleMult * defBonusMult;
             MoveSpeed = CombatRules.GetBaseMoveSpeed(unitType) * speedBonusMult;
             AttackRange = CombatRules.GetBaseAttackRange(unitType, isOnHighCliff) * rangeBonusMult;
             AttackInterval = (unitType == UnitType.SiegeRam ? 2.0f : 1.20f) / Mathf.Max(0.5f, atkSpeedBonusMult);
 
-            SeparationRadius = unitType == UnitType.SiegeRam ? 1.20f
-                : (unitType == UnitType.Cavalry || unitType == UnitType.General ? 0.78f : 0.56f);
+            SeparationRadius = unitType == UnitType.SiegeRam ? 0.86f
+                : (unitType == UnitType.Cavalry || unitType == UnitType.General ? 0.72f : 0.54f);
 
             ActiveSkillCooldownRemaining = IsGeneral ? 2.5f : 0f; // Ready shortly after entrance, then 10s CD!
             _animPhase = UnityEngine.Random.Range(0f, Mathf.PI * 2f);
@@ -221,29 +230,28 @@ namespace JiangeTD
             Destroy(bg.GetComponent<Collider>());
             bg.transform.SetParent(_hpBarRoot, false);
             bg.transform.localScale = new Vector3(width, height, 1f);
-            var bgMat = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color"));
-            bgMat.color = new Color(0.06f, 0.06f, 0.08f, 0.88f);
+            var bgMat = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default"));
+            bgMat.color = new Color(0.08f, 0.08f, 0.10f, 1.0f);
             bg.GetComponent<MeshRenderer>().material = bgMat;
 
             var pivotGo = new GameObject("FillPivot");
             pivotGo.transform.SetParent(_hpBarRoot, false);
-            pivotGo.transform.localPosition = new Vector3(-width * 0.48f, 0f, -0.01f);
+            pivotGo.transform.localPosition = new Vector3(-width * 0.48f, 0f, -0.025f);
             _hpFillPivot = pivotGo.transform;
 
             var fill = GameObject.CreatePrimitive(PrimitiveType.Quad);
+            fill.name = "HpFill";
             Destroy(fill.GetComponent<Collider>());
             fill.transform.SetParent(_hpFillPivot, false);
             fill.transform.localPosition = new Vector3(width * 0.48f, 0f, 0f);
             fill.transform.localScale = new Vector3(width * 0.96f, height * 0.76f, 1f);
-            var fillMat = new Material(Shader.Find("Sprites/Default") ?? Shader.Find("Unlit/Color"));
-            fillMat.color = UnitFaction == Faction.Shu
-                ? new Color(0.24f, 0.86f, 0.44f, 0.96f)
-                : new Color(0.92f, 0.28f, 0.24f, 0.96f);
-            fill.GetComponent<MeshRenderer>().material = fillMat;
+            _hpFillMat = new Material(Shader.Find("Unlit/Color") ?? Shader.Find("Sprites/Default"));
+            _hpFillMat.color = new Color(0.18f, 0.86f, 0.36f, 1.0f);
+            fill.GetComponent<MeshRenderer>().material = _hpFillMat;
 
             var txtGo = new GameObject("Label");
             txtGo.transform.SetParent(_hpBarRoot, false);
-            txtGo.transform.localPosition = new Vector3(0f, height + 0.16f, -0.02f);
+            txtGo.transform.localPosition = new Vector3(0f, height + 0.16f, -0.045f);
             _nameAndHpLabel = txtGo.AddComponent<TextMesh>();
             var font = Resources.Load<Font>("Fonts/BodyOrientalSerif");
             if (font != null)
@@ -263,16 +271,37 @@ namespace JiangeTD
 
         private void RefreshOverheadBar()
         {
+            float ratio = Mathf.Clamp01(CurrentHp / Mathf.Max(1f, MaxHp));
             if (_hpFillPivot != null)
             {
-                float ratio = Mathf.Clamp01(CurrentHp / Mathf.Max(1f, MaxHp));
                 _hpFillPivot.localScale = new Vector3(ratio, 1f, 1f);
+            }
+            if (_hpFillMat != null)
+            {
+                // 70%以上绿色，20%-69%黄色，19%及以下红色
+                if (ratio >= 0.70f)
+                    _hpFillMat.color = new Color(0.18f, 0.86f, 0.36f, 1.0f);
+                else if (ratio >= 0.20f)
+                    _hpFillMat.color = new Color(0.98f, 0.82f, 0.14f, 1.0f);
+                else
+                    _hpFillMat.color = new Color(0.92f, 0.18f, 0.16f, 1.0f);
             }
             if (_nameAndHpLabel != null)
             {
-                string facTag = UnitFaction == Faction.Wei ? "魏" : "蜀";
-                string title = IsGeneral ? GeneralDef.displayName : CombatRules.GetUnitTypeChineseName(Type);
-                _nameAndHpLabel.text = $"[{facTag}·{title}] {Mathf.CeilToInt(CurrentHp)}";
+                bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
+                string facTag = UnitFaction == Faction.Wei ? (en ? "Wei" : "魏") : (en ? "Shu" : "蜀");
+                string eliteTag = IsElite ? (en ? "Elite " : "精英·") : "";
+                string title = IsGeneral ? GeneralDef.GetName(en) : CombatRules.GetUnitTypeName(Type, en);
+                _nameAndHpLabel.text = $"[{facTag}·{eliteTag}{title}] {Mathf.CeilToInt(CurrentHp)}";
+            }
+
+            // 器械(攻城车)血量降至 20% 及以下时触发持续燃烧特效！
+            if (Type == UnitType.SiegeRam && !IsDead && !_siegeRamBurnVfxActive && ratio <= 0.2001f)
+            {
+                _siegeRamBurnVfxActive = true;
+                BattleVfxAndCameraController.Instance?.AttachPersistentBurnVfx(transform);
+                BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
+                    transform.position + Vector3.up * 3.1f, "器械起火！", new Color(1.0f, 0.40f, 0.10f), 1.6f, 0.13f);
             }
         }
 
@@ -347,7 +376,8 @@ namespace JiangeTD
             targetWp.y = GroundElevationY;
 
             // Prevent ANY unit from passing or clipping through the closed Central City Gate!
-            float stopLimitX = (Type == UnitType.SiegeRam) ? (gateBlockX - 2.05f) : (gateBlockX - 2.65f);
+            // SiegeRam advances right up to the wooden gate doors (gateBlockX - 1.75f), while Wei troops hold behind at (gateBlockX - 3.35f) so they never block the ram!
+            float stopLimitX = (Type == UnitType.SiegeRam) ? (gateBlockX - 1.75f) : (gateBlockX - 3.35f);
             if (!isGateBreached && targetWp.x > stopLimitX && transform.position.x >= stopLimitX - 0.05f)
             {
                 Vector3 clamped = transform.position;
@@ -410,11 +440,12 @@ namespace JiangeTD
         {
             if (IsDead || UnitFaction != Faction.Wei) return;
             _chargeSpeedBonusTimer = 5.0f;
+            bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
             BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
                 transform.position + Vector3.up * 2.7f,
-                "冲啊！",
+                en ? "Charge! Attack!" : "冲啊！杀啊！",
                 new Color(1.0f, 0.82f, 0.24f),
-                2.4f,
+                2.5f,
                 IsGeneral ? 0.17f : 0.13f
             );
         }
@@ -430,7 +461,9 @@ namespace JiangeTD
         public void ApplyBurn(float dps, float durationSeconds)
         {
             if (IsDead) return;
-            _burnDps = Mathf.Max(_burnDps, dps);
+            // Heavy armored wet-hide roof on Siege Battering Rams resists 60% of fire burn DoT!
+            float effectiveDps = (Type == UnitType.SiegeRam) ? (dps * 0.40f) : dps;
+            _burnDps = Mathf.Max(_burnDps, effectiveDps);
             _burnTimer = Mathf.Max(_burnTimer, durationSeconds);
             BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
                 transform.position + Vector3.up * 2.4f, "灼烧", new Color(1f, 0.36f, 0.1f), 1.1f, 0.10f);

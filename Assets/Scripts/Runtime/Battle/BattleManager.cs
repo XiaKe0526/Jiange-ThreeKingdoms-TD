@@ -19,17 +19,22 @@ namespace JiangeTD
 
         public IReadOnlyList<Vector3> RoadWaypoints => _roadWaypoints;
         public IReadOnlyList<Vector3> MountainAmbushSlots => _mountainAmbushSlots;
+        public IReadOnlyList<Vector3> GateTopHeroSlots => _gateTopHeroSlots;
+        public IReadOnlyList<Vector3> CityWallSlots => _cityWallSlots;
         public IReadOnlyList<Vector3> JiangeAmbushSlots => _jiangeAmbushSlots;
         public IReadOnlyList<Vector3> GroundGarrisonSlots => _groundGarrisonSlots;
 
         public IReadOnlyList<UnitController> WeiUnits => _weiUnits;
         public IReadOnlyList<UnitController> ShuUnits => _shuUnits;
         public IReadOnlyList<UnitController> ActiveShuGeneralUnits => _activeShuGeneralUnits;
+        public IReadOnlyList<UnitController> ActiveWeiGeneralUnits => _activeWeiGeneralUnits;
         public IReadOnlyList<GeneralDefinition> ActiveWeiGenerals => _activeWeiGenerals;
         public IReadOnlyList<GeneralDefinition> ActiveShuGenerals => _activeShuGenerals;
 
+        public int CurrentLevel { get; private set; } = 1;
         public int CurrentWave { get; private set; }
         public int TotalWaves { get; private set; } = 3;
+        public LevelConfig ActiveLevelConfig { get; private set; }
         public bool AllWavesFinishedSpawning => _allWavesFinishedSpawning;
         public bool IsPaused { get; private set; }
         public float BattleSpeedMultiplier { get; private set; } = 1.0f;
@@ -41,6 +46,8 @@ namespace JiangeTD
 
         private readonly List<Vector3> _roadWaypoints = new List<Vector3>();
         private readonly List<Vector3> _mountainAmbushSlots = new List<Vector3>();
+        private readonly List<Vector3> _gateTopHeroSlots = new List<Vector3>();
+        private readonly List<Vector3> _cityWallSlots = new List<Vector3>();
         private readonly List<Vector3> _jiangeAmbushSlots = new List<Vector3>();
         private readonly List<Vector3> _groundGarrisonSlots = new List<Vector3>();
         private readonly List<GameObject> _battlefieldProps = new List<GameObject>();
@@ -151,6 +158,8 @@ namespace JiangeTD
             if (TerrainObject != null) Destroy(TerrainObject);
             _roadWaypoints.Clear();
             _mountainAmbushSlots.Clear();
+            _gateTopHeroSlots.Clear();
+            _cityWallSlots.Clear();
             _jiangeAmbushSlots.Clear();
             _groundGarrisonSlots.Clear();
 
@@ -188,14 +197,25 @@ namespace JiangeTD
                         var mp = FindChildContaining(TerrainObject.transform, $"Marker_MountainAmbush_{i}");
                         if (mp != null) _mountainAmbushSlots.Add(mp.position);
                     }
+                    for (int i = 0; i < 2; i++)
+                    {
+                        var gh = FindChildContaining(TerrainObject.transform, $"Marker_GateTopHero_{i}");
+                        if (gh != null) _gateTopHeroSlots.Add(gh.position);
+                    }
+                    for (int i = 0; i < 14; i++)
+                    {
+                        var cw = FindChildContaining(TerrainObject.transform, $"Marker_CityWallSlot_{i:D2}");
+                        if (cw != null) _cityWallSlots.Add(cw.position);
+                    }
                     for (int i = 0; i < 4; i++)
                     {
                         var jp = FindChildContaining(TerrainObject.transform, $"Marker_JiangeAmbush_{i}");
                         if (jp != null) _jiangeAmbushSlots.Add(jp.position);
                     }
-                    for (int i = 0; i < 6; i++)
+                    for (int i = 0; i < 10; i++)
                     {
-                        var gp = FindChildContaining(TerrainObject.transform, $"Marker_GroundGarrison_{i}");
+                        var gp = FindChildContaining(TerrainObject.transform, $"Marker_GroundGarrison_{i:D2}")
+                                 ?? FindChildContaining(TerrainObject.transform, $"Marker_GroundGarrison_{i}");
                         if (gp != null) _groundGarrisonSlots.Add(gp.position);
                     }
                 }
@@ -213,8 +233,28 @@ namespace JiangeTD
                     JiangeExitWorldPos = cfg.jiangeExit.ToVector3();
                     foreach (var v in cfg.roadWaypoints) _roadWaypoints.Add(v.ToVector3());
                     foreach (var v in cfg.mountainAmbushSlots) _mountainAmbushSlots.Add(v.ToVector3());
+                    if (cfg.gateTopHeroSlots != null)
+                        foreach (var v in cfg.gateTopHeroSlots) _gateTopHeroSlots.Add(v.ToVector3());
+                    if (cfg.cityWallSlots != null)
+                        foreach (var v in cfg.cityWallSlots) _cityWallSlots.Add(v.ToVector3());
                     foreach (var v in cfg.jiangeAmbushSlots) _jiangeAmbushSlots.Add(v.ToVector3());
                     foreach (var v in cfg.groundGarrisonSlots) _groundGarrisonSlots.Add(v.ToVector3());
+                }
+            }
+
+            // Ensure Gate Top Hero Slots & City Wall Slots always exist even if old FBX was cached
+            if (_gateTopHeroSlots.Count < 2)
+            {
+                _gateTopHeroSlots.Clear();
+                _gateTopHeroSlots.Add(new Vector3(-0.20f, 5.26f, 3.55f));
+                _gateTopHeroSlots.Add(new Vector3(-0.20f, 5.26f, -3.55f));
+            }
+            if (_cityWallSlots.Count == 0)
+            {
+                foreach (float sign in new[] { 1f, -1f })
+                {
+                    for (int c = 0; c < 7; c++)
+                        _cityWallSlots.Add(new Vector3(-0.25f, 5.22f, sign * (5.1f + c * 1.75f)));
                 }
             }
 
@@ -329,6 +369,13 @@ namespace JiangeTD
                 var shuSpots = new List<Vector3>();
                 if (_mountainAmbushSlots.Count > 0) shuSpots.Add(_mountainAmbushSlots[0] + new Vector3(-0.8f, 0f, 0.8f));
                 if (_mountainAmbushSlots.Count > 2) shuSpots.Add(_mountainAmbushSlots[2] + new Vector3(-0.8f, 0f, 0.8f));
+                if (_cityWallSlots.Count >= 12)
+                {
+                    shuSpots.Add(_cityWallSlots[1] + new Vector3(0.45f, 0f, 0f));
+                    shuSpots.Add(_cityWallSlots[5] + new Vector3(0.45f, 0f, 0f));
+                    shuSpots.Add(_cityWallSlots[8] + new Vector3(0.45f, 0f, 0f));
+                    shuSpots.Add(_cityWallSlots[12] + new Vector3(0.45f, 0f, 0f));
+                }
                 if (_jiangeAmbushSlots.Count > 0) shuSpots.Add(_jiangeAmbushSlots[0] + new Vector3(-0.8f, 0f, 0.8f));
                 shuSpots.Add(JiangeExitWorldPos + new Vector3(-0.8f, 0f, 2.2f));
 
@@ -376,6 +423,9 @@ namespace JiangeTD
             IsPaused = false;
             Time.timeScale = BattleSpeedMultiplier;
             LastVictoryLoot = null;
+            CurrentLevel = PlayerProgressionManager.Instance != null ? PlayerProgressionManager.Instance.State.currentLevel : 1;
+            ActiveLevelConfig = CombatRules.GetLevelConfig(CurrentLevel);
+            TotalWaves = ActiveLevelConfig.waveCount; // Level 1: 3 waves, Level 2: 4 waves, Level 3: 5 waves!
             CurrentWave = 0;
             _allWavesFinishedSpawning = false;
 
@@ -421,48 +471,56 @@ namespace JiangeTD
             var prog = PlayerProgressionManager.Instance;
             CombatRules.GetDifficultyMultipliers(prog.State.difficulty, out _, out float shuDiffMult, out _);
 
-            // 1) 3 Selected Shu Generals stationed at tactical command posts:
-            //    General 0: Overlooking Mountain Ambush High Cliff
-            //    General 1: Guarding Inner Gate Courtyard entrance
-            //    General 2: Commanding Jiange Canyon Pass
+            // 1) 蜀军三大将精准布防（1个在山上伏击高崖，2个在中路城门城楼上！）
             Vector3[] heroSpots =
             {
-                _mountainAmbushSlots.Count > 2 ? _mountainAmbushSlots[2] : new Vector3(-14f, 3.8f, 5.5f),
-                _groundGarrisonSlots.Count > 0 ? _groundGarrisonSlots[0] : new Vector3(5.5f, 0f, 1.0f),
-                _jiangeAmbushSlots.Count > 0 ? _jiangeAmbushSlots[0] : new Vector3(18f, 3.6f, 5.0f)
+                _mountainAmbushSlots.Count > 2 ? _mountainAmbushSlots[2] : new Vector3(-15.5f, 4.05f, 5.8f),
+                _gateTopHeroSlots.Count > 0 ? _gateTopHeroSlots[0] : new Vector3(-0.20f, 5.26f, 3.55f),
+                _gateTopHeroSlots.Count > 1 ? _gateTopHeroSlots[1] : new Vector3(-0.20f, 5.26f, -3.55f)
             };
 
             for (int i = 0; i < _activeShuGenerals.Count && i < 3; i++)
             {
                 Vector3 pos = heroSpots[i];
-                bool highCliff = pos.y >= 2.0f;
-                var heroUnit = SpawnSingleUnit(Faction.Shu, UnitType.General, pos, highCliff, true, 0f, shuDiffMult, _activeShuGenerals[i]);
+                var heroUnit = SpawnSingleUnit(Faction.Shu, UnitType.General, pos, isOnHighCliff: true, isStationaryDefender: true, 0f, shuDiffMult, _activeShuGenerals[i]);
                 _activeShuGeneralUnits.Add(heroUnit);
             }
 
-            // 2) Mountain High-Cliff Ambush Troops (蜀军在高处伏击曹军: Archers & Spearmen on high cliffs)
+            // 2) 南北城墙女墙守军阵列（整段城墙站满 14 名蜀军弓兵与投矛枪兵居高临下迎敌！）
+            for (int i = 0; i < _cityWallSlots.Count; i++)
+            {
+                Vector3 wallPos = _cityWallSlots[i];
+                UnitType wallTroop = (i % 3 == 2) ? UnitType.Spearman : UnitType.Archer;
+                SpawnSingleUnit(Faction.Shu, wallTroop, wallPos, isOnHighCliff: true, isStationaryDefender: true, 0f, shuDiffMult);
+            }
+
+            // 3) 蜀道两侧高山悬崖伏兵（每座高台 2~3 名弓/枪伏兵，共 14~18 名山上伏军）
             for (int i = 0; i < _mountainAmbushSlots.Count; i++)
             {
                 Vector3 plat = _mountainAmbushSlots[i];
-                SpawnSingleUnit(Faction.Shu, UnitType.Archer, plat + new Vector3(-0.75f, 0f, 0f), true, true, 0f, shuDiffMult);
-                if (i < 4 + prog.State.extraArmyCountLevel)
+                SpawnSingleUnit(Faction.Shu, UnitType.Archer, plat + new Vector3(-0.85f, 0f, -0.35f), true, true, 0f, shuDiffMult);
+                SpawnSingleUnit(Faction.Shu, (i % 2 == 0) ? UnitType.Archer : UnitType.Spearman, plat + new Vector3(0.85f, 0f, -0.35f), true, true, 0f, shuDiffMult);
+                if (i != 2 && i < 4 + prog.State.extraArmyCountLevel) // Plat 2 already holds Mountain General
                 {
-                    UnitType secondType = (i % 2 == 0) ? UnitType.Archer : UnitType.Spearman;
-                    SpawnSingleUnit(Faction.Shu, secondType, plat + new Vector3(0.75f, 0f, 0f), true, true, 0f, shuDiffMult);
+                    SpawnSingleUnit(Faction.Shu, UnitType.Archer, plat + new Vector3(0f, 0f, 0.78f), true, true, 0f, shuDiffMult);
                 }
             }
 
-            // 3) Jiange High-Cliff Ambush Troops (曹军会在剑阁遭遇伏击)
+            // 4) 剑阁高崖栈道伏兵（8~12 名伏兵在剑阁峡谷设伏）
             for (int i = 0; i < _jiangeAmbushSlots.Count; i++)
             {
                 Vector3 plat = _jiangeAmbushSlots[i];
-                SpawnSingleUnit(Faction.Shu, UnitType.Archer, plat + new Vector3(-0.65f, 0f, 0f), true, true, 0f, shuDiffMult);
-                SpawnSingleUnit(Faction.Shu, UnitType.Spearman, plat + new Vector3(0.65f, 0f, 0f), true, true, 0f, shuDiffMult);
+                SpawnSingleUnit(Faction.Shu, UnitType.Archer, plat + new Vector3(-0.75f, 0f, -0.25f), true, true, 0f, shuDiffMult);
+                SpawnSingleUnit(Faction.Shu, UnitType.Spearman, plat + new Vector3(0.75f, 0f, -0.25f), true, true, 0f, shuDiffMult);
+                if (i < prog.State.extraArmyCountLevel)
+                {
+                    SpawnSingleUnit(Faction.Shu, UnitType.Archer, plat + new Vector3(0f, 0f, 0.70f), true, true, 0f, shuDiffMult);
+                }
             }
 
-            // 4) Ground Garrison Squads inside Inner City & Jiange Chokepoints (Shields, Spearmen, Cavalry)
-            UnitType[] garrisonCycle = { UnitType.Shield, UnitType.Spearman, UnitType.Cavalry, UnitType.Shield, UnitType.Spearman, UnitType.Cavalry };
-            int totalGroundSlots = Mathf.Min(_groundGarrisonSlots.Count, 4 + prog.State.extraArmyCountLevel);
+            // 5) 城门后方内城与剑阁关口地面精锐拦路军（破门后接战，未破门时严禁隔墙互打！）
+            UnitType[] garrisonCycle = { UnitType.Shield, UnitType.Shield, UnitType.Spearman, UnitType.Cavalry, UnitType.Spearman, UnitType.Cavalry };
+            int totalGroundSlots = Mathf.Min(_groundGarrisonSlots.Count, 8 + prog.State.extraArmyCountLevel);
             for (int i = 0; i < totalGroundSlots; i++)
             {
                 Vector3 gpos = _groundGarrisonSlots[i];
@@ -475,47 +533,55 @@ namespace JiangeTD
             var prog = PlayerProgressionManager.Instance;
             CombatRules.GetDifficultyMultipliers(prog.State.difficulty, out float weiDiffMult, out _, out _);
 
-            float[] lanes = { -0.85f, 0.85f, 0.0f, -1.1f, 1.1f };
+            float[] lanes = { -1.15f, 1.15f, -0.45f, 0.45f, 0.0f, -0.85f, 0.85f };
 
             for (int wave = 1; wave <= TotalWaves; wave++)
             {
                 CurrentWave = wave;
 
-                // Each wave is led by 1 of the 3 randomly chosen Cao Wei Generals + Siege Battering Ram + 4 Combat Troop types!
+                // 前3波各由1名随机曹魏大将统率出征
                 if (wave - 1 < _activeWeiGenerals.Count)
                 {
                     var weiGenDef = _activeWeiGenerals[wave - 1];
                     var weiGenUnit = SpawnSingleUnit(Faction.Wei, UnitType.General, WeiCampWorldPos, false, false, 0f, weiDiffMult, weiGenDef);
                     _activeWeiGeneralUnits.Add(weiGenUnit);
-                    yield return new WaitForSeconds(0.95f);
+                    yield return new WaitForSeconds(0.80f);
                 }
 
-                // Siege Battering Ram pushing from Cao Wei Camp all the way to the Central City Gate!
+                // 每波首辆重型覆铁攻城冲车 (4500 HP)，沿中线直推城门！
                 if (!CityGate.IsBreached)
                 {
                     SpawnSingleUnit(Faction.Wei, UnitType.SiegeRam, WeiCampWorldPos, false, false, 0f, weiDiffMult);
-                    yield return new WaitForSeconds(1.15f);
+                    yield return new WaitForSeconds(0.95f);
                 }
 
-                // Marching column of Shield, Spearman, Cavalry, and Archer troops
+                // 扩充后的曹魏主力大军阵列（每波 16 名士兵 + 第2辆支援攻城车；第3关含精英部队！）
                 UnitType[] waveSquad =
                 {
-                    UnitType.Shield, UnitType.Shield,
-                    UnitType.Spearman, UnitType.Spearman,
-                    UnitType.Cavalry, UnitType.Cavalry,
-                    UnitType.Archer, UnitType.Archer
+                    UnitType.Shield, UnitType.Shield, UnitType.Shield, UnitType.Shield,
+                    UnitType.Spearman, UnitType.Spearman, UnitType.Spearman, UnitType.Spearman,
+                    UnitType.Cavalry, UnitType.Cavalry, UnitType.Cavalry, UnitType.Cavalry,
+                    UnitType.Archer, UnitType.Archer, UnitType.Archer, UnitType.Archer
                 };
 
                 for (int i = 0; i < waveSquad.Length; i++)
                 {
+                    if (i == 8 && !CityGate.IsBreached)
+                    {
+                        SpawnSingleUnit(Faction.Wei, UnitType.SiegeRam, WeiCampWorldPos, false, false, 0f, weiDiffMult);
+                        yield return new WaitForSeconds(0.85f);
+                    }
+
+                    // Level 3 spawns Elite Cao Wei Vanguard troops (every 4th soldier is an Elite!)
+                    bool spawnElite = ActiveLevelConfig.hasEliteTroops && (i % 4 == 0);
                     float lane = lanes[i % lanes.Length];
-                    SpawnSingleUnit(Faction.Wei, waveSquad[i], WeiCampWorldPos + new Vector3(0f, 0f, lane), false, false, lane, weiDiffMult);
-                    yield return new WaitForSeconds(0.75f);
+                    SpawnSingleUnit(Faction.Wei, waveSquad[i], WeiCampWorldPos + new Vector3(0f, 0f, lane), false, false, lane, weiDiffMult, null, spawnElite);
+                    yield return new WaitForSeconds(0.48f);
                 }
 
                 if (wave < TotalWaves)
                 {
-                    yield return new WaitForSeconds(5.5f);
+                    yield return new WaitForSeconds(5.0f);
                 }
             }
 
@@ -530,7 +596,8 @@ namespace JiangeTD
             bool isStationaryDefender,
             float laneOffsetZ,
             float difficultyMult,
-            GeneralDefinition generalDef = null)
+            GeneralDefinition generalDef = null,
+            bool isElite = false)
         {
             if (_unitsContainer == null)
             {
@@ -547,6 +614,13 @@ namespace JiangeTD
                 out float speedMult,
                 out float atkSpeedMult,
                 out float rangeMult);
+
+            if (faction == Faction.Wei)
+            {
+                atkMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemyAtkMult);
+                hpMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemyHpMult);
+                speedMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemySpeedMult);
+            }
 
             string goName = generalDef != null
                 ? $"{faction}_General_{generalDef.displayName}"
@@ -569,7 +643,8 @@ namespace JiangeTD
                 speedMult,
                 atkSpeedMult,
                 rangeMult,
-                generalDef);
+                generalDef,
+                isElite);
 
             if (faction == Faction.Wei) _weiUnits.Add(ctrl);
             else _shuUnits.Add(ctrl);
@@ -673,6 +748,18 @@ namespace JiangeTD
             float rawMitigated = Mathf.Max(4f, attacker.AttackStat * skillMultiplier - effectiveDef * 0.42f);
             float dmg = rawMitigated * counterMult * highGroundBonus;
 
+            // 城墙女墙与高崖掩体保护：地面仰射城墙/高台守军时伤害降低 35%
+            if (!attacker.IsOnHighCliff && defender.IsOnHighCliff)
+            {
+                dmg *= 0.65f;
+            }
+
+            // 攻城冲车覆铁蒙皮抗火抗技：受到主动技能爆发伤害减免 55%（防止被诸葛亮一把火秒杀）
+            if (defender.Type == UnitType.SiegeRam && skillMultiplier > 1.01f)
+            {
+                dmg *= 0.45f;
+            }
+
             // Check Defender damage-reduction passives (e.g., Zhuge Liang / Guo Jia / Dian Wei)
             var defGenerals = defender.UnitFaction == Faction.Shu ? _activeShuGenerals : _activeWeiGenerals;
             if (defGenerals != null)
@@ -768,20 +855,29 @@ namespace JiangeTD
 
                 unit.TickTimers(dt);
 
-                // Special behavior for Siege Battering Ram: marches from Wei Camp straight to City Gate and hits Gate for 2,000 HP!
-                if (isAttackingWei && unit.Type == UnitType.SiegeRam && CityGate != null && !CityGate.IsBreached)
+                // Special behavior for Siege Battering Ram: marches unhindered from Wei Camp straight to City Gate doors and slams Gate for 2,000 HP!
+                // Once the City Gate is breached, any remaining Siege Rams keep advancing along the road toward Shu lines (so they never freeze on the far left!) while collision with Wei Generals stays disabled.
+                if (isAttackingWei && unit.Type == UnitType.SiegeRam)
                 {
-                    float distToGate = Mathf.Abs(gateX - unit.transform.position.x);
-                    if (distToGate <= 2.35f)
+                    if (CityGate != null && !CityGate.IsBreached)
                     {
-                        if (unit.CanAttackNow())
+                        float distToGate = Mathf.Abs(gateX - unit.transform.position.x);
+                        if (distToGate <= 2.95f)
                         {
-                            unit.MarkAttackExecuted();
-                            CityGate.ApplyBatteringRamHit();
+                            unit.FaceTowardWorldPoint(CityGate.transform.position);
+                            if (unit.CanAttackNow())
+                            {
+                                unit.MarkAttackExecuted();
+                                CityGate.ApplyBatteringRamHit();
+                            }
+                            continue;
                         }
-                        continue;
+                        unit.AdvanceAlongWaypoints(_roadWaypoints, dt, false, gateX);
                     }
-                    unit.AdvanceAlongWaypoints(_roadWaypoints, dt, false, gateX);
+                    else
+                    {
+                        unit.AdvanceAlongWaypoints(_roadWaypoints, dt, true, gateX);
+                    }
                     continue;
                 }
 
@@ -804,6 +900,37 @@ namespace JiangeTD
             }
         }
 
+        /// <summary>
+        /// 城门未破时的物理视线与城墙阻隔规则：严禁城外曹军隔着未破的城门/城墙攻击城内蜀军，反之亦然！
+        /// </summary>
+        private bool HasLineOfSightAcrossClosedGate(UnitController actor, UnitController target)
+        {
+            if (CityGate == null || CityGate.IsBreached) return true;
+            float gateX = CityGate.transform.position.x;
+
+            bool actorOutsideGate = actor.transform.position.x < gateX - 0.85f;
+            bool targetOutsideGate = target.transform.position.x < gateX - 0.85f;
+
+            // 城内地面驻军与剑阁后排伏军 (X > gateX + 0.85f)：在城门未攻破前与城外完全隔绝！
+            bool actorInsideCity = actor.transform.position.x > gateX + 0.85f;
+            bool targetInsideCity = target.transform.position.x > gateX + 0.85f;
+
+            if (actorOutsideGate && targetInsideCity) return false;
+            if (actorInsideCity && targetOutsideGate) return false;
+
+            return true;
+        }
+
+        private static bool CanGroundUnitShootUpAtHighCliff(UnitController seeker)
+        {
+            if (seeker.IsOnHighCliff) return true;
+            if (seeker.Type == UnitType.Archer) return true;
+            // 仅弓兵系/谋士系远程大将可仰射城墙与高崖，近战武将与近战兵种绝不可隔空砍到5米高的城楼大将！
+            if (seeker.IsGeneral && seeker.GeneralDef != null && seeker.GeneralDef.preferredTroop == UnitType.Archer)
+                return true;
+            return false;
+        }
+
         private UnitController FindBestEnemyTarget(UnitController seeker, List<UnitController> enemies)
         {
             UnitController best = null;
@@ -815,8 +942,12 @@ namespace JiangeTD
                 var e = enemies[i];
                 if (e == null || e.IsDead) continue;
 
-                // Ground melee units cannot hit Shu archers high up on 3.8m mountain cliffs!
-                if (!seeker.IsOnHighCliff && e.IsOnHighCliff && seeker.Type != UnitType.Archer && seeker.Type != UnitType.General)
+                // 1. 城门未破前，严禁隔门/隔墙索敌！
+                if (!HasLineOfSightAcrossClosedGate(seeker, e))
+                    continue;
+
+                // 2. 地面近战兵与近战大将无法攻击 4~5 米高崖/城门城墙上的蜀军！
+                if (!seeker.IsOnHighCliff && e.IsOnHighCliff && !CanGroundUnitShootUpAtHighCliff(seeker))
                     continue;
 
                 float planarDist = Vector2.Distance(
@@ -825,8 +956,8 @@ namespace JiangeTD
 
                 if (planarDist <= range)
                 {
-                    // Prioritize Siege Battering Rams slightly for Shu ambushers near the gate, otherwise closest enemy
-                    float priorityBias = (seeker.UnitFaction == Faction.Shu && e.Type == UnitType.SiegeRam) ? -1.5f : 0f;
+                    // 蜀军优先集火逼近城门的攻城冲车，其余优先打最近敌人
+                    float priorityBias = (seeker.UnitFaction == Faction.Shu && e.Type == UnitType.SiegeRam) ? -2.2f : 0f;
                     if (planarDist + priorityBias < bestScore)
                     {
                         bestScore = planarDist + priorityBias;
@@ -844,11 +975,12 @@ namespace JiangeTD
 
             if (isRanged)
             {
-                Color arrowCol = attacker.UnitFaction == Faction.Shu
-                    ? new Color(1.0f, 0.52f, 0.14f)
-                    : new Color(0.75f, 0.85f, 1.0f);
+                Color arrowCol = attacker.IsGeneral
+                    ? (attacker.GeneralDef != null ? attacker.GeneralDef.vfxPrimaryColor : new Color(1.0f, 0.85f, 0.25f))
+                    : (attacker.UnitFaction == Faction.Shu ? new Color(1.0f, 0.52f, 0.14f) : new Color(0.75f, 0.85f, 1.0f));
+                Vector3 spawnOrigin = attacker.transform.position + Vector3.up * (attacker.IsGeneral ? 2.1f : 1.25f);
                 BattleVfxAndCameraController.Instance?.SpawnArrowProjectile(
-                    attacker.transform.position + Vector3.up * 1.25f,
+                    spawnOrigin,
                     defender.transform.position + Vector3.up * 0.95f,
                     arrowCol);
                 AudioManager.Instance?.PlayArrowShot();
@@ -920,6 +1052,40 @@ namespace JiangeTD
                             }
 
                             float overlap = minDist - dist;
+
+                            // 攻城冲车路权与大将超越：未破门前步骑让路给攻城车；若大将/骑兵在行军中遇到攻城车，直接向两侧错位绕过并向前推进，绝不被器械挡住！
+                            bool aIsRam = a.Type == UnitType.SiegeRam;
+                            bool bIsRam = b.Type == UnitType.SiegeRam;
+
+                            // 城门攻破后，攻城器械已靠边停放，不再与冲锋的魏国大将及步骑发生体积阻挡！
+                            if (!gateClosed && (aIsRam || bIsRam))
+                            {
+                                continue;
+                            }
+
+                            if (aIsRam && !bIsRam)
+                            {
+                                if (!b.IsStationaryDefender)
+                                {
+                                    float side = (b.transform.position.z >= a.transform.position.z) ? 1f : -1f;
+                                    float xBypass = (b.Type == UnitType.General || b.Type == UnitType.Cavalry) ? 0.35f : -0.10f;
+                                    Vector3 stepAside = new Vector3(xBypass, 0f, side * 1.0f).normalized * (overlap * 0.95f);
+                                    b.transform.position = ClampToRoadCorridor(b.transform.position + stepAside, b.GroundElevationY, gateClosed && b.UnitFaction == Faction.Wei, gateX, b.Type);
+                                }
+                                continue;
+                            }
+                            if (bIsRam && !aIsRam)
+                            {
+                                if (!a.IsStationaryDefender)
+                                {
+                                    float side = (a.transform.position.z >= b.transform.position.z) ? 1f : -1f;
+                                    float xBypass = (a.Type == UnitType.General || a.Type == UnitType.Cavalry) ? 0.35f : -0.10f;
+                                    Vector3 stepAside = new Vector3(xBypass, 0f, side * 1.0f).normalized * (overlap * 0.95f);
+                                    a.transform.position = ClampToRoadCorridor(a.transform.position + stepAside, a.GroundElevationY, gateClosed && a.UnitFaction == Faction.Wei, gateX, a.Type);
+                                }
+                                continue;
+                            }
+
                             Vector3 shift = pushDir * (overlap * 0.55f);
 
                             if (!a.IsStationaryDefender)
@@ -943,7 +1109,8 @@ namespace JiangeTD
             pos.y = groundY;
             if (blockBeforeGate)
             {
-                float maxPreGateX = unitType == UnitType.SiegeRam ? (gateX - 2.0f) : (gateX - 2.55f);
+                // 攻城车直抵城门下 (gateX - 1.75f)，曹军步骑停在后方助威掩护线 (gateX - 3.35f) 绝不挡住攻城车撞门！
+                float maxPreGateX = unitType == UnitType.SiegeRam ? (gateX - 1.75f) : (gateX - 3.35f);
                 pos.x = Mathf.Min(pos.x, maxPreGateX);
             }
 
@@ -961,7 +1128,7 @@ namespace JiangeTD
                         centerZ = _roadWaypoints[i].z;
                     }
                 }
-                pos.z = Mathf.Clamp(pos.z, centerZ - 1.85f, centerZ + 1.85f);
+                pos.z = Mathf.Clamp(pos.z, centerZ - 2.35f, centerZ + 2.35f);
             }
             return pos;
         }
@@ -971,11 +1138,11 @@ namespace JiangeTD
         // ======================================================================
         private void AutoCastGeneralSkillsIfReady()
         {
-            // Enemy Cao Wei 3 generals cast automatically when 10s CD reaches 0 and enemies exist
+            // Enemy Cao Wei 3 generals cast automatically when 10s CD reaches 0 and valid reachable enemies exist
             foreach (var weiGen in _activeWeiGeneralUnits)
             {
                 if (weiGen == null || weiGen.IsDead || weiGen.IsStunned) continue;
-                if (weiGen.ActiveSkillCooldownRemaining <= 0.001f && HasAnyLivingUnit(_shuUnits))
+                if (weiGen.ActiveSkillCooldownRemaining <= 0.001f && HasAnyReachableEnemy(weiGen, _shuUnits))
                 {
                     ExecuteGeneralActiveSkill(weiGen);
                 }
@@ -987,12 +1154,23 @@ namespace JiangeTD
                 for (int i = 0; i < _activeShuGeneralUnits.Count; i++)
                 {
                     var shuGen = _activeShuGeneralUnits[i];
-                    if (shuGen != null && !shuGen.IsDead && shuGen.ActiveSkillCooldownRemaining <= 0.001f && HasAnyLivingUnit(_weiUnits))
+                    if (shuGen != null && !shuGen.IsDead && shuGen.ActiveSkillCooldownRemaining <= 0.001f && HasAnyReachableEnemy(shuGen, _weiUnits))
                     {
                         TryCastShuGeneralSkill(i);
                     }
                 }
             }
+        }
+
+        private bool HasAnyReachableEnemy(UnitController caster, List<UnitController> enemies)
+        {
+            for (int i = 0; i < enemies.Count; i++)
+            {
+                var e = enemies[i];
+                if (e != null && !e.IsDead && HasLineOfSightAcrossClosedGate(caster, e))
+                    return true;
+            }
+            return false;
         }
 
         public bool TryCastShuGeneralSkill(int generalSlotIndex)
@@ -1029,9 +1207,10 @@ namespace JiangeTD
             AudioManager.Instance?.PlaySfx(def.skillSfxResource, 1.0f);
 
             // 3. Spawn World Floating Battle Cry & 3D Particle Skill VFX!
+            bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
             BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
                 caster.transform.position + Vector3.up * 3.8f,
-                def.battleCry,
+                def.GetBattleCry(en),
                 def.vfxPrimaryColor,
                 1.85f,
                 0.16f);
@@ -1112,7 +1291,10 @@ namespace JiangeTD
             var livingEnemies = new List<UnitController>();
             foreach (var e in enemies)
             {
-                if (e != null && !e.IsDead) livingEnemies.Add(e);
+                if (e != null && !e.IsDead && HasLineOfSightAcrossClosedGate(caster, e))
+                {
+                    livingEnemies.Add(e);
+                }
             }
 
             if (pattern == ActiveSkillPattern.RallyAndHeal || livingEnemies.Count == 0)
@@ -1150,11 +1332,22 @@ namespace JiangeTD
             BattleVfxAndCameraController.Instance?.FocusCameraOnX(4.0f);
 
             // Every living Cao Wei unit shouts "冲啊！" and charges into the inner city toward Jiange!
+            // Parked Siege Rams step aside from the center doorway so Generals & Cavalry surge through unhindered!
+            int ramSideToggle = 1;
             foreach (var wei in _weiUnits)
             {
                 if (wei != null && !wei.IsDead)
                 {
-                    wei.TriggerWeiGateBreachChargeShout();
+                    if (wei.Type == UnitType.SiegeRam)
+                    {
+                        Vector3 p = wei.transform.position;
+                        wei.transform.position = new Vector3(Mathf.Min(p.x, -1.6f), p.y, ramSideToggle * 2.25f);
+                        ramSideToggle = -ramSideToggle;
+                    }
+                    else
+                    {
+                        wei.TriggerWeiGateBreachChargeShout();
+                    }
                 }
             }
 
@@ -1178,13 +1371,43 @@ namespace JiangeTD
             }
 
             // 2. Victory Condition ("如果守方赢了，则会掉落木材，铁和金币"):
-            if (_allWavesFinishedSpawning && !HasAnyLivingUnit(_weiUnits))
+            if (_allWavesFinishedSpawning)
             {
-                CurrentState = BattleState.Victory;
-                AudioManager.Instance?.PlayVictory();
-                LastVictoryLoot = PlayerProgressionManager.Instance.AwardVictoryLoot(
-                    PlayerProgressionManager.Instance.State.difficulty);
-                OnBattleEnded?.Invoke(BattleState.Victory, LastVictoryLoot);
+                bool anyWeiCombatUnitAlive = false;
+                bool anyWeiUnitAlive = false;
+                for (int i = 0; i < _weiUnits.Count; i++)
+                {
+                    var w = _weiUnits[i];
+                    if (w == null || w.IsDead) continue;
+                    anyWeiUnitAlive = true;
+                    if (w.Type != UnitType.SiegeRam)
+                    {
+                        anyWeiCombatUnitAlive = true;
+                        break;
+                    }
+                }
+
+                // 若城门已破且曹军战斗部队与大将已全灭，仅剩无护卫的残余攻城器械则自动溃散，立即结算守方胜利！
+                if (!anyWeiCombatUnitAlive && anyWeiUnitAlive && CityGate != null && CityGate.IsBreached)
+                {
+                    for (int i = 0; i < _weiUnits.Count; i++)
+                    {
+                        var w = _weiUnits[i];
+                        if (w != null && !w.IsDead && w.Type == UnitType.SiegeRam)
+                            w.ReceiveDirectDamage(99999f);
+                    }
+                    anyWeiUnitAlive = false;
+                }
+
+                if (!anyWeiUnitAlive)
+                {
+                    CurrentState = BattleState.Victory;
+                    AudioManager.Instance?.PlayVictory();
+                    LastVictoryLoot = PlayerProgressionManager.Instance.AwardVictoryLoot(
+                        PlayerProgressionManager.Instance.State.difficulty,
+                        CurrentLevel);
+                    OnBattleEnded?.Invoke(BattleState.Victory, LastVictoryLoot);
+                }
             }
         }
 
