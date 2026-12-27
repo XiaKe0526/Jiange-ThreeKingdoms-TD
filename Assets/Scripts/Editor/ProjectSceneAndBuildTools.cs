@@ -100,29 +100,32 @@ namespace JiangeTD.Editor
             Debug.Log($"=== [JiangeTD] Windows Standalone Build Succeeded: {exePath} ({report.summary.totalSize} bytes) ===");
         }
 
-        [MenuItem("JiangeTD/4. Build WebGL for GitHub Pages (docs/unity-webgl)")]
+        [MenuItem("JiangeTD/4. Build WebGL for GitHub Pages (docs/)")]
         public static void BuildWebGLForGitHubPages()
         {
             if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL))
             {
-                EditorUtility.DisplayDialog(
-                    "缺少 WebGL 模块 / WebGL Module Missing",
-                    "请先在 Unity Hub -> Installs -> 6000.6.12f1 -> Add Modules 中勾选安装 WebGL Build Support，然后再点击此菜单一键生成 3D 网页版到 docs/unity-webgl！",
-                    "知道了 / OK");
-                return;
+                if (!Application.isBatchMode)
+                {
+                    EditorUtility.DisplayDialog(
+                        "缺少 WebGL 模块 / WebGL Module Missing",
+                        "请先在 Unity Hub -> Installs -> 6000.6.12f1 -> Add Modules 中勾选安装 WebGL Build Support，然后再点击此菜单一键生成 Unity 3D 网页版到 docs/！",
+                        "知道了 / OK");
+                }
+                throw new Exception("WebGL Build Support module is not installed for Unity 6000.6.12f1.");
             }
 
             ConfigureAssetsAndCreateScene();
 
             string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
-            string webglDir = Path.Combine(projectRoot, "docs", "unity-webgl");
+            string webglDir = Path.Combine(projectRoot, "docs");
             Directory.CreateDirectory(webglDir);
 
             PlayerSettings.companyName = "ThreeKingdomsStudio";
             PlayerSettings.productName = "剑阁风云：三国战略塔防";
             PlayerSettings.WebGL.template = "PROJECT:JiangeWuxia";
-            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled; // GitHub Pages static hosting friendly!
-            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Gzip;
+            PlayerSettings.WebGL.decompressionFallback = true; // Auto JS decompression on GitHub Pages!
             PlayerSettings.runInBackground = true;
 
             EnsureAlwaysIncludedShaders();
@@ -141,7 +144,8 @@ namespace JiangeTD.Editor
                 throw new Exception($"WebGL build failed: {report.summary.result} (Errors: {report.summary.totalErrors})");
             }
 
-            Debug.Log($"=== [JiangeTD] Unity WebGL Build Exported to {webglDir} ({report.summary.totalSize} bytes) ===");
+            File.WriteAllText(Path.Combine(webglDir, ".nojekyll"), "");
+            Debug.Log($"=== [JiangeTD] Unity 6 WebGL Build Exported to {webglDir} ({report.summary.totalSize} bytes) ===");
         }
 
         public static void ConfigureResourceImporters()

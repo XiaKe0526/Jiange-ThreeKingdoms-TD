@@ -2,8 +2,8 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>{{{ PRODUCT_NAME }}} — Unity 3D WebGL</title>
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, user-scalable=no" />
+  <title>{{{ PRODUCT_NAME }}}</title>
   <style>
     * { box-sizing: border-box; margin: 0; padding: 0; }
     html, body {
@@ -13,11 +13,11 @@
       font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
     }
     #topbar {
-      position: fixed; top: 0; left: 0; right: 0; height: 42px; z-index: 20;
+      position: fixed; top: 0; left: 0; right: 0; height: 44px; z-index: 20;
       display: flex; align-items: center; justify-content: space-between;
       padding: 0 16px;
-      background: rgba(14, 15, 22, 0.9);
-      border-bottom: 1px solid rgba(212, 175, 55, 0.5);
+      background: rgba(14, 15, 22, 0.94);
+      border-bottom: 1px solid rgba(212, 175, 55, 0.55);
     }
     #topbar h1 { font-size: 15px; color: #f0d078; letter-spacing: 1px; }
     .nav-btn {
@@ -27,8 +27,9 @@
     }
     .nav-btn:hover { background: linear-gradient(180deg, #684d2c, #3d2c19); }
     #unity-container {
-      position: fixed; top: 42px; left: 0; right: 0; bottom: 0;
+      position: fixed; top: 44px; left: 0; right: 0; bottom: 0;
       display: flex; align-items: center; justify-content: center;
+      background: #100f14;
     }
     #unity-canvas {
       width: 100%; height: 100%; background: #141218; display: block;
@@ -36,33 +37,38 @@
     #loading-overlay {
       position: absolute; inset: 0; display: flex; flex-direction: column;
       align-items: center; justify-content: center; gap: 16px;
-      background: rgba(12, 11, 16, 0.92); z-index: 10;
+      background: radial-gradient(circle at center, rgba(38, 26, 16, 0.95), rgba(10, 9, 14, 0.98));
+      z-index: 10;
     }
+    #loading-title { font-size: 24px; font-weight: 800; color: #f4d274; letter-spacing: 2px; }
+    #loading-sub { font-size: 13px; color: #cbbca0; }
     #progress-track {
-      width: min(420px, 80vw); height: 14px; border-radius: 7px;
-      background: #23202a; border: 1px solid #c9a145; overflow: hidden;
+      width: min(440px, 82vw); height: 15px; border-radius: 8px;
+      background: #23202a; border: 1.5px solid #d4af37; overflow: hidden;
+      box-shadow: 0 0 18px rgba(212, 175, 55, 0.25);
     }
     #progress-fill {
       width: 0%; height: 100%;
-      background: linear-gradient(90deg, #9c2b21, #e8bd53);
+      background: linear-gradient(90deg, #a8291f, #eab949, #fff099);
       transition: width 0.15s ease;
     }
   </style>
 </head>
 <body>
   <div id="topbar">
-    <h1>⚔️ 剑阁风云：三国战略塔防 (Unity 3D WebGL)</h1>
-    <div style="display:flex;gap:8px;">
-      <a class="nav-btn" href="../index.html">← 返回轻量网页版</a>
-      <button class="nav-btn" id="fs-btn">⛶ 全屏</button>
+    <h1>⚔️ 剑阁风云：三国战略塔防 (Unity 6 · 3D WebGL)</h1>
+    <div style="display:flex;gap:8px;align-items:center;">
+      <a class="nav-btn" href="https://github.com/XiaKe0526/Jiange-ThreeKingdoms-TD" target="_blank" rel="noopener">GitHub</a>
+      <button class="nav-btn" id="fs-btn">⛶ 全屏 / Fullscreen</button>
     </div>
   </div>
   <div id="unity-container">
     <canvas id="unity-canvas" tabindex="-1"></canvas>
     <div id="loading-overlay">
-      <div style="font-size:20px;font-weight:700;color:#f2d178;">正在加载剑阁 3D 战场...</div>
+      <div id="loading-title">⚔️ 剑阁风云：三国战略塔防</div>
+      <div id="loading-sub">正在加载 Unity 6 完整 3D 战场与全武将语音...</div>
       <div id="progress-track"><div id="progress-fill"></div></div>
-      <div id="loading-text" style="font-size:13px;color:#c9bda3;">0%</div>
+      <div id="loading-text" style="font-size:14px;font-weight:700;color:#f0cf79;">0%</div>
     </div>
   </div>
   <script src="Build/{{{ LOADER_FILENAME }}}"></script>
@@ -87,7 +93,7 @@
       overlay.style.display = "none";
       document.querySelector("#fs-btn").onclick = () => unityInstance.SetFullscreen(1);
     }).catch((err) => {
-      text.textContent = "加载失败: " + err;
+      text.textContent = "加载失败 / Load Error: " + err;
     });
   </script>
 </body>
