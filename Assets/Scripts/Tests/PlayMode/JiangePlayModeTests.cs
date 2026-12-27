@@ -9,10 +9,15 @@ namespace JiangeTD.Tests.PlayMode
     public class JiangePlayModeTests
     {
         private GameObject _rootObj;
+        private bool _hadSavedPrefBeforeTest;
+        private string _savedPrefBackup;
 
         [UnitySetUp]
         public IEnumerator SetUp()
         {
+            _hadSavedPrefBeforeTest = PlayerPrefs.HasKey(PlayerProgressionManager.SavePrefKey);
+            _savedPrefBackup = _hadSavedPrefBeforeTest ? PlayerPrefs.GetString(PlayerProgressionManager.SavePrefKey) : null;
+
             Time.timeScale = 1.0f;
             _rootObj = new GameObject("PlayTestGameRoot");
             _rootObj.AddComponent<GameBootstrapper>();
@@ -41,6 +46,14 @@ namespace JiangeTD.Tests.PlayMode
             {
                 Object.DestroyImmediate(cam.gameObject);
             }
+
+            // Restore player's real PlayerPrefs save so PlayTest11 (Level 3 test) never overwrites default Level 1!
+            if (_hadSavedPrefBeforeTest && !string.IsNullOrEmpty(_savedPrefBackup))
+                PlayerPrefs.SetString(PlayerProgressionManager.SavePrefKey, _savedPrefBackup);
+            else
+                PlayerPrefs.DeleteKey(PlayerProgressionManager.SavePrefKey);
+            PlayerPrefs.Save();
+
             yield return null;
         }
 
@@ -545,7 +558,13 @@ namespace JiangeTD.Tests.PlayMode
             var closeTxt = JiangeUIManager.Instance.RootCanvas.transform.Find("SettingsModal/BtnCloseSettings/Label")?.GetComponent<UnityEngine.UI.Text>();
             Assert.AreEqual("✕", closeTxt?.text);
 
-            // 2. 验证顶部3个出战槽位清空为 '+' 后再点选下方大将上阵
+            // 2. 验证顶部3个出战槽位默认为空 '+'，可拖放/点选上阵、互换与清空
+            Assert.AreEqual(0, prog.GetDeployedGeneralCount(), "默认上方3个出战槽位应为空");
+            Assert.IsTrue(prog.AssignShuGeneralToSlot(0, "shu_guanyu"), "Assigning Guan Yu to slot 0 should succeed");
+            Assert.IsTrue(prog.AssignShuGeneralToSlot(2, "shu_zhaoyun"), "Assigning Zhao Yun to slot 2 should succeed");
+            Assert.IsTrue(prog.SwapShuGeneralSlots(0, 2), "Swapping slot 0 and slot 2 should succeed");
+            Assert.AreEqual("shu_zhaoyun", prog.State.selectedShuGenerals[0]);
+            Assert.AreEqual("shu_guanyu", prog.State.selectedShuGenerals[2]);
             Assert.IsTrue(prog.ClearShuGeneralSlot(2), "Clearing slot 2 should succeed");
             Assert.IsTrue(string.IsNullOrEmpty(prog.State.selectedShuGenerals[2]));
             Assert.IsTrue(prog.AssignShuGeneralToSlot(2, "shu_zhaoyun"), "Assigning Zhao Yun to slot 2 should succeed");

@@ -100,6 +100,50 @@ namespace JiangeTD.Editor
             Debug.Log($"=== [JiangeTD] Windows Standalone Build Succeeded: {exePath} ({report.summary.totalSize} bytes) ===");
         }
 
+        [MenuItem("JiangeTD/4. Build WebGL for GitHub Pages (docs/unity-webgl)")]
+        public static void BuildWebGLForGitHubPages()
+        {
+            if (!BuildPipeline.IsBuildTargetSupported(BuildTargetGroup.WebGL, BuildTarget.WebGL))
+            {
+                EditorUtility.DisplayDialog(
+                    "缺少 WebGL 模块 / WebGL Module Missing",
+                    "请先在 Unity Hub -> Installs -> 6000.6.12f1 -> Add Modules 中勾选安装 WebGL Build Support，然后再点击此菜单一键生成 3D 网页版到 docs/unity-webgl！",
+                    "知道了 / OK");
+                return;
+            }
+
+            ConfigureAssetsAndCreateScene();
+
+            string projectRoot = Path.GetFullPath(Path.Combine(Application.dataPath, ".."));
+            string webglDir = Path.Combine(projectRoot, "docs", "unity-webgl");
+            Directory.CreateDirectory(webglDir);
+
+            PlayerSettings.companyName = "ThreeKingdomsStudio";
+            PlayerSettings.productName = "剑阁风云：三国战略塔防";
+            PlayerSettings.WebGL.template = "PROJECT:JiangeWuxia";
+            PlayerSettings.WebGL.compressionFormat = WebGLCompressionFormat.Disabled; // GitHub Pages static hosting friendly!
+            PlayerSettings.WebGL.decompressionFallback = true;
+            PlayerSettings.runInBackground = true;
+
+            EnsureAlwaysIncludedShaders();
+
+            var buildOptions = new BuildPlayerOptions
+            {
+                scenes = new[] { MainScenePath },
+                locationPathName = webglDir,
+                target = BuildTarget.WebGL,
+                options = BuildOptions.None
+            };
+
+            BuildReport report = BuildPipeline.BuildPlayer(buildOptions);
+            if (report.summary.result != BuildResult.Succeeded)
+            {
+                throw new Exception($"WebGL build failed: {report.summary.result} (Errors: {report.summary.totalErrors})");
+            }
+
+            Debug.Log($"=== [JiangeTD] Unity WebGL Build Exported to {webglDir} ({report.summary.totalSize} bytes) ===");
+        }
+
         public static void ConfigureResourceImporters()
         {
             // 1. Uncompressed, Non-Power-Of-Two native 512x720 General Portraits & Faction Banners (ZERO DXT/NPOT blur!)
@@ -201,7 +245,9 @@ namespace JiangeTD.Editor
                 "Sprites/Default",
                 "Unlit/Texture",
                 "Unlit/Color",
-                "Particles/Standard Unlit"
+                "Particles/Standard Unlit",
+                "Legacy Shaders/Particles/Alpha Blended",
+                "Legacy Shaders/Particles/Additive"
             };
 
             var graphicsSettingsObj = AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset");

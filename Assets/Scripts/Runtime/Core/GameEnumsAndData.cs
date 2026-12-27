@@ -91,6 +91,7 @@ namespace JiangeTD
         public ActiveSkillPattern skillPattern;
         public Color vfxPrimaryColor;
         public string skillSfxResource;
+        public string skillVoiceResource;
 
         public string passiveSkillName;
         public string passiveSkillNameEn;
@@ -276,56 +277,134 @@ namespace JiangeTD
 
         /// <summary>
         /// 《三国志·战略版》兵种克制关系：
-        /// 骑兵 -> 盾兵 -> 弓兵 -> 枪兵 -> 骑兵 (克制 1.20x，被克 0.85x)
-        /// 任意战斗兵种均克制 器械 (1.20x)
+        /// 骑兵 -> 盾兵 -> 弓兵 -> 枪兵 -> 骑兵 (克制 1.50x，被克 0.68x)
+        /// 任意战斗兵种均克制 器械/攻城兵 (1.45x)，器械克制城墙
         /// </summary>
         public static float GetCounterMultiplier(UnitType attacker, UnitType defender)
         {
             if (defender == UnitType.SiegeRam && attacker != UnitType.SiegeRam)
-                return 1.20f;
+                return 1.45f;
             if (attacker == UnitType.SiegeRam && defender != UnitType.SiegeRam)
-                return 0.75f;
+                return 0.65f;
 
-            if (attacker == UnitType.Cavalry && defender == UnitType.Shield)   return 1.20f;
-            if (attacker == UnitType.Shield && defender == UnitType.Archer)    return 1.20f;
-            if (attacker == UnitType.Archer && defender == UnitType.Spearman)  return 1.20f;
-            if (attacker == UnitType.Spearman && defender == UnitType.Cavalry) return 1.20f;
+            if (attacker == UnitType.Cavalry && defender == UnitType.Shield)   return 1.50f;
+            if (attacker == UnitType.Shield && defender == UnitType.Archer)    return 1.50f;
+            if (attacker == UnitType.Archer && defender == UnitType.Spearman)  return 1.50f;
+            if (attacker == UnitType.Spearman && defender == UnitType.Cavalry) return 1.50f;
 
-            if (attacker == UnitType.Shield && defender == UnitType.Cavalry)   return 0.85f;
-            if (attacker == UnitType.Archer && defender == UnitType.Shield)    return 0.85f;
-            if (attacker == UnitType.Spearman && defender == UnitType.Archer)  return 0.85f;
-            if (attacker == UnitType.Cavalry && defender == UnitType.Spearman) return 0.85f;
+            if (attacker == UnitType.Shield && defender == UnitType.Cavalry)   return 0.68f;
+            if (attacker == UnitType.Archer && defender == UnitType.Shield)    return 0.68f;
+            if (attacker == UnitType.Spearman && defender == UnitType.Archer)  return 0.68f;
+            if (attacker == UnitType.Cavalry && defender == UnitType.Spearman) return 0.68f;
 
             return 1.00f;
         }
 
         /// <summary>
-        /// COC 传奇/321电竞阶梯难度修正：攻击方(曹魏)属性降低，防守方(蜀汉)属性提高
+        /// Returns the exact counter unit type against an incoming enemy archetype.
         /// </summary>
-        public static void GetDifficultyMultipliers(DifficultyLevel level, out float attackerMult, out float defenderMult, out float lootMult)
+        public static UnitType GetCounterUnitType(UnitType enemyType)
+        {
+            switch (enemyType)
+            {
+                case UnitType.Cavalry:  return UnitType.Spearman;
+                case UnitType.Shield:   return UnitType.Cavalry;
+                case UnitType.Archer:   return UnitType.Shield;
+                case UnitType.Spearman: return UnitType.Archer;
+                default:                return UnitType.Cavalry;
+            }
+        }
+
+        /// <summary>
+        /// Damage dealt to the Central City Gate per hit: SiegeRam deals 2000 (10 hits),
+        /// regular combat troops also chip the gate for smaller damage!
+        /// </summary>
+        public static float GetTroopGateDamage(UnitType type)
+        {
+            switch (type)
+            {
+                case UnitType.SiegeRam: return SiegeRamGateHitDamage; // 2000
+                case UnitType.General:  return 220f;
+                case UnitType.Cavalry:  return 90f;
+                case UnitType.Spearman: return 80f;
+                case UnitType.Shield:   return 75f;
+                case UnitType.Archer:   return 45f;
+                default:                return 60f;
+            }
+        }
+
+        /// <summary>
+        /// 难度梯度修正：难度越高，敌军移动越快、生命值越厚、攻击力越高，同时战利品掉落越丰厚！
+        /// </summary>
+        public static void GetDifficultyEnemyScaling(
+            DifficultyLevel level,
+            out float enemyHpMult,
+            out float enemyAtkMult,
+            out float enemySpeedMult,
+            out float lootMult)
         {
             switch (level)
             {
-                case DifficultyLevel.Low:
-                    attackerMult = 1.00f;
-                    defenderMult = 1.00f;
-                    lootMult = 1.0f;
-                    break;
                 case DifficultyLevel.Medium:
-                    attackerMult = 0.90f;
-                    defenderMult = 1.10f;
-                    lootMult = 1.3f;
+                    enemyHpMult = 1.30f;
+                    enemyAtkMult = 1.25f;
+                    enemySpeedMult = 1.18f;
+                    lootMult = 1.4f;
                     break;
                 case DifficultyLevel.High:
-                    attackerMult = 0.80f;
-                    defenderMult = 1.25f;
-                    lootMult = 1.6f;
+                    enemyHpMult = 1.65f;
+                    enemyAtkMult = 1.50f;
+                    enemySpeedMult = 1.35f;
+                    lootMult = 1.9f;
                     break;
                 default:
-                    attackerMult = 1.00f;
-                    defenderMult = 1.00f;
+                    enemyHpMult = 1.00f;
+                    enemyAtkMult = 1.00f;
+                    enemySpeedMult = 1.00f;
                     lootMult = 1.0f;
                     break;
+            }
+        }
+
+        /// <summary>
+        /// Backwards-compatible difficulty multiplier accessor:
+        /// attackerMult = enemy HP/ATK power scaling (increases with difficulty), defenderMult = 1.0f.
+        /// </summary>
+        public static void GetDifficultyMultipliers(DifficultyLevel level, out float attackerMult, out float defenderMult, out float lootMult)
+        {
+            GetDifficultyEnemyScaling(level, out float hpM, out float atkM, out _, out lootMult);
+            attackerMult = (hpM + atkM) * 0.5f;
+            defenderMult = 1.00f;
+        }
+
+        /// <summary>
+        /// High win-rate recommended Shu Han generals for each campaign level (highlighted with red "推荐" badge).
+        /// </summary>
+        public static bool IsGeneralRecommendedForLevel(string generalId, int level)
+        {
+            if (string.IsNullOrEmpty(generalId)) return false;
+            switch (level)
+            {
+                case 2:
+                    return generalId == "shu_zhaoyun" || generalId == "shu_zhugeliang" || generalId == "shu_huangzhong";
+                case 3:
+                    return generalId == "shu_huangzhong" || generalId == "shu_jiangwei" || generalId == "shu_fazheng" || generalId == "shu_zhugeliang";
+                default:
+                    return generalId == "shu_guanyu" || generalId == "shu_zhangfei" || generalId == "shu_zhugeliang";
+            }
+        }
+
+        public static string GetRecommendedReason(string generalId, int level, bool en)
+        {
+            if (!IsGeneralRecommendedForLevel(generalId, level)) return "";
+            switch (level)
+            {
+                case 2:
+                    return en ? "[Lv.2 Recommended · High Win-Rate vs Fast Siege]" : "【第2关推荐 · 高胜率克制疾行与攻城车】";
+                case 3:
+                    return en ? "[Lv.3 Recommended · High Win-Rate vs Elite Army]" : "【第3关推荐 · 高胜率克制精英曹军】";
+                default:
+                    return en ? "[Lv.1 Recommended · High Win-Rate Opening Lineup]" : "【第1关推荐 · 高胜率开荒铁三角】";
             }
         }
     }
@@ -372,7 +451,7 @@ namespace JiangeTD
                     activeSkillDesc = "青龙偃月刀气横扫敌阵，对路径曹军造成巨额斩击伤害",
                     activeSkillDescEn = "Sweeps Green Dragon Blade aura across Wei ranks for massive slash damage",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.DragonBladeSweep,
-                    vfxPrimaryColor = new Color(0.18f, 0.95f, 0.52f), skillSfxResource = "Audio/sfx_skill_guanyu",
+                    vfxPrimaryColor = new Color(0.18f, 0.95f, 0.52f), skillSfxResource = "Audio/sfx_skill_guanyu", skillVoiceResource = "Audio/Voice/vo_shu_guanyu",
                     passiveSkillName = "威震华夏", passiveSkillNameEn = "Awe of Huaxia",
                     passiveSkillDesc = "增加己方全军队 10% 攻击力", passiveSkillDescEn = "Increases all allied army ATK by +10%",
                     passiveType = PassiveEffectType.AllArmyAttackUp, passiveValue = 0.10f, recruitGoldCost = 0
@@ -384,7 +463,7 @@ namespace JiangeTD
                     activeSkillDesc = "怒吼声波震荡山谷，重创周围曹军并造成 1.8 秒震慑眩晕",
                     activeSkillDescEn = "Sonic shockwave shatters nearby Wei troops and stuns them for 1.8s",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.ThunderRoarStun,
-                    vfxPrimaryColor = new Color(1.0f, 0.76f, 0.22f), skillSfxResource = "Audio/sfx_skill_zhangfei",
+                    vfxPrimaryColor = new Color(1.0f, 0.76f, 0.22f), skillSfxResource = "Audio/sfx_skill_zhangfei", skillVoiceResource = "Audio/Voice/vo_shu_zhangfei",
                     passiveSkillName = "燕人咆哮", passiveSkillNameEn = "Yan Warcry",
                     passiveSkillDesc = "减少敌方全军队 5% 防御力", passiveSkillDescEn = "Reduces all enemy army DEF by 5%",
                     passiveType = PassiveEffectType.EnemyDefenseDown, passiveValue = 0.05f, recruitGoldCost = 0
@@ -396,7 +475,7 @@ namespace JiangeTD
                     activeSkillDesc = "银龙亮银枪在敌阵高速穿梭突刺 7 次，无视 30% 防御",
                     activeSkillDescEn = "Pierces enemy ranks 7 times with Silver Dragon Spear, ignoring 30% DEF",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.SevenPierces,
-                    vfxPrimaryColor = new Color(0.75f, 0.92f, 1.0f), skillSfxResource = "Audio/sfx_skill_zhaoyun",
+                    vfxPrimaryColor = new Color(0.75f, 0.92f, 1.0f), skillSfxResource = "Audio/sfx_skill_zhaoyun", skillVoiceResource = "Audio/Voice/vo_shu_zhaoyun",
                     passiveSkillName = "一身是胆", passiveSkillNameEn = "Fearless Valor",
                     passiveSkillDesc = "增加己方枪兵与骑兵 10% 攻击速度", passiveSkillDescEn = "Increases allied Spearman & Cavalry ATK Speed by +10%",
                     passiveType = PassiveEffectType.SpearCavAttackSpeedUp, passiveValue = 0.10f, recruitGoldCost = 0
@@ -408,7 +487,7 @@ namespace JiangeTD
                     activeSkillDesc = "召唤烈焰天火引燃多名曹军士兵，造成爆发火伤与持续灼烧",
                     activeSkillDescEn = "Calls meteors to ignite multiple Wei soldiers with burst & burn damage",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.RedCliffsFirestorm,
-                    vfxPrimaryColor = new Color(1.0f, 0.34f, 0.08f), skillSfxResource = "Audio/sfx_skill_zhugeliang",
+                    vfxPrimaryColor = new Color(1.0f, 0.34f, 0.08f), skillSfxResource = "Audio/sfx_skill_zhugeliang", skillVoiceResource = "Audio/Voice/vo_shu_zhugeliang",
                     passiveSkillName = "神机妙算", passiveSkillNameEn = "Divine Strategy",
                     passiveSkillDesc = "己方全军受到伤害降低 10%", passiveSkillDescEn = "Reduces all damage taken by allied army by 10%",
                     passiveType = PassiveEffectType.DamageReductionAll, passiveValue = 0.10f, recruitGoldCost = 0
@@ -420,7 +499,7 @@ namespace JiangeTD
                     activeSkillDesc = "率领铁骑残影践踏山路敌群，造成范围冲击伤害",
                     activeSkillDescEn = "Tramples Wei formations on the mountain road with AoE shock damage",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.CavalryStampede,
-                    vfxPrimaryColor = new Color(0.88f, 0.84f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.88f, 0.84f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_shu_machao",
                     passiveSkillName = "槊血纵横", passiveSkillNameEn = "Bloody Lance",
                     passiveSkillDesc = "增加己方骑兵 12% 伤害", passiveSkillDescEn = "Increases allied Cavalry damage by +12%",
                     passiveType = PassiveEffectType.CavalryCleaveUp, passiveValue = 0.12f, recruitGoldCost = 200
@@ -432,7 +511,7 @@ namespace JiangeTD
                     activeSkillDesc = "锁定敌方最高血量目标(优先攻城车/大将)射出破甲烈箭",
                     activeSkillDescEn = "Snipes highest-HP enemies (Siege Rams/Generals) with armor-piercing arrows",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.SnipeHeavyTarget,
-                    vfxPrimaryColor = new Color(1.0f, 0.62f, 0.18f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(1.0f, 0.62f, 0.18f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_shu_huangzhong",
                     passiveSkillName = "定军扬威", passiveSkillNameEn = "Dingjun Might",
                     passiveSkillDesc = "增加己方弓兵 10% 攻击力与射程", passiveSkillDescEn = "Increases allied Archer ATK & Range by +10%",
                     passiveType = PassiveEffectType.ArcherRangeAndAtkUp, passiveValue = 0.10f, recruitGoldCost = 200
@@ -444,7 +523,7 @@ namespace JiangeTD
                     activeSkillDesc = "剑阁统帅剑气爆发，打击多目标并削弱其攻防",
                     activeSkillDescEn = "Unleashes sword waves striking multiple foes and sapping their stats",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.TacticalDrain,
-                    vfxPrimaryColor = new Color(0.32f, 0.90f, 0.68f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.32f, 0.90f, 0.68f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_shu_jiangwei",
                     passiveSkillName = "继志北伐", passiveSkillNameEn = "Northern Legacy",
                     passiveSkillDesc = "己方全军攻击与防御各提升 5%", passiveSkillDescEn = "Increases all allied army ATK & DEF by +5%",
                     passiveType = PassiveEffectType.BalancedAtkDefUp, passiveValue = 0.05f, recruitGoldCost = 250
@@ -456,7 +535,7 @@ namespace JiangeTD
                     activeSkillDesc = "高崖奇兵突袭敌群造成重伤流血并恢复自身生命",
                     activeSkillDescEn = "High-cliff ambush cleave dealing heavy AoE damage and self-healing",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.BerserkShockwave,
-                    vfxPrimaryColor = new Color(0.85f, 0.18f, 0.18f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.85f, 0.18f, 0.18f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_shu_weiyan",
                     passiveSkillName = "威谋靡亢", passiveSkillNameEn = "Highland Ambush",
                     passiveSkillDesc = "高处伏击平台上的蜀军伤害提高 12%", passiveSkillDescEn = "Increases High-Cliff & Wall Shu troops damage by +12%",
                     passiveType = PassiveEffectType.HighGroundAmbushDamageUp, passiveValue = 0.12f, recruitGoldCost = 250
@@ -468,7 +547,7 @@ namespace JiangeTD
                     activeSkillDesc = "施放铁索连环火焰冲击波，在密集曹军之间弹射爆燃",
                     activeSkillDescEn = "Ignites chained firestorms bouncing across dense Wei formations",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.RedCliffsFirestorm,
-                    vfxPrimaryColor = new Color(0.95f, 0.45f, 0.15f), skillSfxResource = "Audio/sfx_skill_zhugeliang",
+                    vfxPrimaryColor = new Color(0.95f, 0.45f, 0.15f), skillSfxResource = "Audio/sfx_skill_zhugeliang", skillVoiceResource = "Audio/Voice/vo_shu_pangtong",
                     passiveSkillName = "凤雏奇策", passiveSkillNameEn = "Phoenix Stratagem",
                     passiveSkillDesc = "己方主动技能伤害提高 12%", passiveSkillDescEn = "Increases all allied active skill damage by +12%",
                     passiveType = PassiveEffectType.ChainSkillDamageUp, passiveValue = 0.12f, recruitGoldCost = 300
@@ -480,7 +559,7 @@ namespace JiangeTD
                     activeSkillDesc = "恢复己方全军生命值并加固防线士气",
                     activeSkillDescEn = "Restores 22% Max HP to all allied units and fortifies morale",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.RallyAndHeal,
-                    vfxPrimaryColor = new Color(0.45f, 0.95f, 0.55f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.45f, 0.95f, 0.55f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_shu_fazheng",
                     passiveSkillName = "定军谋略", passiveSkillNameEn = "Fortified Resolve",
                     passiveSkillDesc = "增加己方全军 10% 最大生命值", passiveSkillDescEn = "Increases all allied army Max HP by +10%",
                     passiveType = PassiveEffectType.AllArmyMaxHpUp, passiveValue = 0.10f, recruitGoldCost = 300
@@ -495,7 +574,7 @@ namespace JiangeTD
                     activeSkillName = "天下归心", activeSkillNameEn = "Imperial Decree", battleCry = "周公吐哺，天下归心！", battleCryEn = "All Under Heaven Shall Yield!",
                     activeSkillDesc = "号令曹魏三军恢复生命并激昂突进", activeSkillDescEn = "Rallies Wei forces to recover HP and surge forward",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.RallyAndHeal,
-                    vfxPrimaryColor = new Color(0.55f, 0.45f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.55f, 0.45f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_caocao",
                     passiveSkillName = "乱世奸雄", passiveSkillNameEn = "Hero of Chaos",
                     passiveSkillDesc = "增加曹魏全军 10% 攻击力", passiveSkillDescEn = "Increases Wei army ATK by +10%",
                     passiveType = PassiveEffectType.AllArmyAttackUp, passiveValue = 0.10f, recruitGoldCost = 0
@@ -506,7 +585,7 @@ namespace JiangeTD
                     activeSkillName = "突袭逍遥", activeSkillNameEn = "Xiaoyao Blitz", battleCry = "张文远在此，突袭！", battleCryEn = "Zhang Liao Strikes!",
                     activeSkillDesc = "双戟疾风突刺，重创前方拦路守军", activeSkillDescEn = "Twin halberd blitz smashing frontline defenders",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.CavalryStampede,
-                    vfxPrimaryColor = new Color(0.32f, 0.72f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.32f, 0.72f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_zhangliao",
                     passiveSkillName = "陷阵突击", passiveSkillNameEn = "Vanguard Assault",
                     passiveSkillDesc = "增加曹魏骑兵 10% 移动速度", passiveSkillDescEn = "Increases Wei Cavalry Move Speed by +10%",
                     passiveType = PassiveEffectType.CavalrySpeedUp, passiveValue = 0.10f, recruitGoldCost = 0
@@ -517,7 +596,7 @@ namespace JiangeTD
                     activeSkillName = "鹰视狼顾", activeSkillNameEn = "Shadow Ambition", battleCry = "鹰视狼顾，奇谋噬心！", battleCryEn = "The Tiger Watches in Shadow!",
                     activeSkillDesc = "暗影法阵侵蚀高崖与前排蜀军并汲取兵力", activeSkillDescEn = "Dark sigil drains Shu defenders",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.TacticalDrain,
-                    vfxPrimaryColor = new Color(0.62f, 0.25f, 0.95f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.62f, 0.25f, 0.95f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_simayi",
                     passiveSkillName = "用武通神", passiveSkillNameEn = "Arcane Mastery",
                     passiveSkillDesc = "曹魏主动技能伤害提高 12%", passiveSkillDescEn = "Increases Wei skill damage by +12%",
                     passiveType = PassiveEffectType.ChainSkillDamageUp, passiveValue = 0.12f, recruitGoldCost = 0
@@ -528,7 +607,7 @@ namespace JiangeTD
                     activeSkillName = "拔矢啖睛", activeSkillNameEn = "Crimson Wrath", battleCry = "父精母血，拔矢啖睛！", battleCryEn = "Unstoppable Crimson Fury!",
                     activeSkillDesc = "狂怒血枪横扫周围蜀军造成范围伤害", activeSkillDescEn = "Sweeps crimson spear in an AoE arc",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.BerserkShockwave,
-                    vfxPrimaryColor = new Color(0.92f, 0.20f, 0.24f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.92f, 0.20f, 0.24f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_xiahoudun",
                     passiveSkillName = "刚烈清俭", passiveSkillNameEn = "Unyielding",
                     passiveSkillDesc = "曹魏部队受击反弹 8% 近战伤害", passiveSkillDescEn = "Reflects 8% melee damage back to attackers",
                     passiveType = PassiveEffectType.ThornsReflect, passiveValue = 0.08f, recruitGoldCost = 0
@@ -539,7 +618,7 @@ namespace JiangeTD
                     activeSkillName = "裸衣血战", activeSkillNameEn = "Tiger Slam", battleCry = "虎痴许仲康，裸衣血战！", battleCryEn = "Face the Tiger of Wei!",
                     activeSkillDesc = "巨锤砸击震裂大地，重创面前守军", activeSkillDescEn = "Shatters the ground with a heavy warhammer",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.BerserkShockwave,
-                    vfxPrimaryColor = new Color(0.95f, 0.55f, 0.15f), skillSfxResource = "Audio/sfx_skill_zhangfei",
+                    vfxPrimaryColor = new Color(0.95f, 0.55f, 0.15f), skillSfxResource = "Audio/sfx_skill_zhangfei", skillVoiceResource = "Audio/Voice/vo_wei_xuchu",
                     passiveSkillName = "虎痴锁敌", passiveSkillNameEn = "Locked Focus",
                     passiveSkillDesc = "对单一目标聚焦伤害提高 15%", passiveSkillDescEn = "Increases single-target damage by +15%",
                     passiveType = PassiveEffectType.SingleTargetFocusUp, passiveValue = 0.15f, recruitGoldCost = 0
@@ -550,7 +629,7 @@ namespace JiangeTD
                     activeSkillName = "古之恶来", activeSkillNameEn = "Twin Halberd Whirl", battleCry = "古之恶来，谁敢近前！", battleCryEn = "None Shall Stand Before Me!",
                     activeSkillDesc = "双铁戟旋风斩杀周围敌兵并掩护攻城器械", activeSkillDescEn = "Whirlwind slash protecting nearby siege rams",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.BerserkShockwave,
-                    vfxPrimaryColor = new Color(0.85f, 0.35f, 0.18f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.85f, 0.35f, 0.18f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_dianwei",
                     passiveSkillName = "折冲死战", passiveSkillNameEn = "Siege Escort",
                     passiveSkillDesc = "曹魏盾兵与攻城器械免伤提高 10%", passiveSkillDescEn = "Grants +10% damage reduction to Wei Shields & Siege Rams",
                     passiveType = PassiveEffectType.SiegeAndShieldGuard, passiveValue = 0.10f, recruitGoldCost = 0
@@ -561,7 +640,7 @@ namespace JiangeTD
                     activeSkillName = "虎步关右", activeSkillNameEn = "Gale Arrow Rain", battleCry = "虎步关右，神速破敌！", battleCryEn = "Swift as Lightning!",
                     activeSkillDesc = "向高崖伏击蜀军倾泻疾风连珠箭雨", activeSkillDescEn = "Fires rapid arrow volleys at high-HP defenders",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.SnipeHeavyTarget,
-                    vfxPrimaryColor = new Color(0.40f, 0.85f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.40f, 0.85f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_xiahouyuan",
                     passiveSkillName = "神速奔袭", passiveSkillNameEn = "Rapid March",
                     passiveSkillDesc = "曹魏弓骑部队攻击速度提高 10%", passiveSkillDescEn = "Increases Wei Archer & Cavalry ATK Speed by +10%",
                     passiveType = PassiveEffectType.SpearCavAttackSpeedUp, passiveValue = 0.10f, recruitGoldCost = 0
@@ -572,7 +651,7 @@ namespace JiangeTD
                     activeSkillName = "长驱直入", activeSkillNameEn = "Great Axe Cleave", battleCry = "长驱直入，破营拔寨！", battleCryEn = "Break Their Ranks!",
                     activeSkillDesc = "开山大斧劈斩前方敌阵，破除护甲防御", activeSkillDescEn = "Heavy battle-axe cleave breaking armor",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.DragonBladeSweep,
-                    vfxPrimaryColor = new Color(0.88f, 0.72f, 0.32f), skillSfxResource = "Audio/sfx_skill_guanyu",
+                    vfxPrimaryColor = new Color(0.88f, 0.72f, 0.32f), skillSfxResource = "Audio/sfx_skill_guanyu", skillVoiceResource = "Audio/Voice/vo_wei_xuhuang",
                     passiveSkillName = "亚夫之风", passiveSkillNameEn = "Strict Formation",
                     passiveSkillDesc = "曹魏全军攻防各提升 5%", passiveSkillDescEn = "Increases Wei ATK & DEF by +5%",
                     passiveType = PassiveEffectType.BalancedAtkDefUp, passiveValue = 0.05f, recruitGoldCost = 0
@@ -583,7 +662,7 @@ namespace JiangeTD
                     activeSkillName = "巧变善阵", activeSkillNameEn = "Tactical Shift", battleCry = "巧变善阵，兵贵神速！", battleCryEn = "Adapt and Overwhelm!",
                     activeSkillDesc = "变阵强化周围曹军恢复力与突破能力", activeSkillDescEn = "Shifts formation to heal & empower Wei troops",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.RallyAndHeal,
-                    vfxPrimaryColor = new Color(0.38f, 0.65f, 0.98f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.38f, 0.65f, 0.98f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_zhanghe",
                     passiveSkillName = "大戟统领", passiveSkillNameEn = "Halberdier Corps",
                     passiveSkillDesc = "增加曹魏全军 10% 生命上限", passiveSkillDescEn = "Increases Wei army Max HP by +10%",
                     passiveType = PassiveEffectType.AllArmyMaxHpUp, passiveValue = 0.10f, recruitGoldCost = 0
@@ -594,7 +673,7 @@ namespace JiangeTD
                     activeSkillName = "十胜十败", activeSkillNameEn = "Ten Victories", battleCry = "十胜十败，算无遗策！", battleCryEn = "Victory Was Foreseen!",
                     activeSkillDesc = "寒星奇策鼓舞魏军并治愈受损兵力", activeSkillDescEn = "Inspires Wei troops and restores HP",
                     cooldownSeconds = 10f, skillPattern = ActiveSkillPattern.RallyAndHeal,
-                    vfxPrimaryColor = new Color(0.52f, 0.88f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic",
+                    vfxPrimaryColor = new Color(0.52f, 0.88f, 1.0f), skillSfxResource = "Audio/sfx_skill_generic", skillVoiceResource = "Audio/Voice/vo_wei_guojia",
                     passiveSkillName = "遗计定辽", passiveSkillNameEn = "Final Stratagem",
                     passiveSkillDesc = "曹魏全军受到伤害降低 10%", passiveSkillDescEn = "Reduces Wei army damage taken by 10%",
                     passiveType = PassiveEffectType.DamageReductionAll, passiveValue = 0.10f, recruitGoldCost = 0

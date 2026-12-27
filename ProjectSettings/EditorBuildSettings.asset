@@ -8,5 +8,5 @@ EditorBuildSettings:
   - enabled: 1
     path: Assets/Scenes/JiangeBattleScene.unity
     guid: 552821d28939bdc49b4be042b7335b04
-  m_configObjects: {}
-  m_UseUCBPForAssetBundles: 0
+  m_configObjects:
+    com.unity.dt.app-ui: {fileID: 11400000, guid: 1b1c20d82303e4b5781c3ef50ac1449f, type: 2}

@@ -1,0 +1,299 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>剑阁风云：三国战略塔防 — Jiange Three Kingdoms TD</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- TOP NAVIGATION BAR -->
+  <header id="top-bar">
+    <div class="brand">
+      <span class="brand-icon">⚔️</span>
+      <div class="brand-text">
+        <h1 data-i18n="title">剑阁风云：三国战略塔防</h1>
+        <span class="subtitle" data-i18n="subtitle">免 Unity / 浏览器直玩战略版</span>
+      </div>
+    </div>
+
+    <div class="top-status" id="battle-top-hud" style="display:none;">
+      <div class="hud-pill wei-pill">
+        <span data-i18n="weiForce">魏军</span>
+        <strong id="hud-wei-count">0</strong>
+      </div>
+      <div class="hud-pill gate-pill">
+        <span data-i18n="cityGate">剑阁城门</span>
+        <div class="gate-hp-bar"><div id="hud-gate-fill"></div></div>
+        <strong id="hud-gate-text">20000 / 20000</strong>
+      </div>
+      <div class="hud-pill shu-pill">
+        <span data-i18n="shuForce">蜀军</span>
+        <strong id="hud-shu-count">0</strong>
+      </div>
+      <div class="hud-pill wave-pill" id="hud-wave-pill">Lv.1 · W1/3</div>
+    </div>
+
+    <div class="top-actions">
+      <a id="btn-unity-webgl" class="btn btn-gold" href="unity-webgl/index.html" style="display:none;" data-i18n="launch3d">🎮 启动 Unity 3D 版</a>
+      <button id="btn-lang" class="btn btn-ghost" title="Switch Language">EN / 中</button>
+      <button id="btn-settings" class="btn btn-ghost" title="Settings">⚙</button>
+      <button id="btn-fullscreen" class="btn btn-ghost" title="Fullscreen">⛶</button>
+      <a class="btn btn-ghost" href="https://github.com/XiaKe0526/Jiange-ThreeKingdoms-TD" target="_blank" rel="noopener">GitHub</a>
+    </div>
+  </header>
+
+  <!-- MAIN STAGE -->
+  <main id="stage">
+    <canvas id="battle-canvas"></canvas>
+
+    <!-- WAVE INTEL BANNER (TOP CENTER DURING BATTLE) -->
+    <div id="wave-intel-banner" class="hidden">
+      <div class="intel-badge" data-i18n="intelTag">军情速报</div>
+      <div id="wave-intel-text">第 1 波：魏军骑兵主力来袭 → 推荐派遣【枪兵】克制！</div>
+    </div>
+
+    <!-- ATTACKER (WEI) SKILL CUT-IN — LEFT SIDE -->
+    <div id="cutin-wei" class="cutin-panel cutin-left hidden">
+      <div class="cutin-portrait-wrap">
+        <img id="cutin-wei-img" alt="Wei General" />
+        <canvas id="cutin-wei-fx" width="140" height="190"></canvas>
+      </div>
+      <div class="cutin-info">
+        <div class="cutin-faction" data-i18n="weiCutin">曹魏大将 · 攻方绝技</div>
+        <div class="cutin-name" id="cutin-wei-name">曹操</div>
+        <div class="cutin-skill" id="cutin-wei-skill">天下归心</div>
+        <div class="cutin-cry" id="cutin-wei-cry">「周公吐哺，天下归心！」</div>
+      </div>
+    </div>
+
+    <!-- DEFENDER (SHU) SKILL CUT-IN — RIGHT SIDE -->
+    <div id="cutin-shu" class="cutin-panel cutin-right hidden">
+      <div class="cutin-info">
+        <div class="cutin-faction" data-i18n="shuCutin">蜀汉守将 · 守方绝技</div>
+        <div class="cutin-name" id="cutin-shu-name">关羽</div>
+        <div class="cutin-skill" id="cutin-shu-skill">过关斩将</div>
+        <div class="cutin-cry" id="cutin-shu-cry">「过关斩将！」</div>
+      </div>
+      <div class="cutin-portrait-wrap">
+        <img id="cutin-shu-img" alt="Shu General" />
+        <canvas id="cutin-shu-fx" width="140" height="190"></canvas>
+      </div>
+    </div>
+
+    <!-- BATTLE BOTTOM HUD (TACTICAL DEPLOY + Q/W/E SKILLS + FAR-RIGHT AUTO-SKILL) -->
+    <div id="battle-bottom-hud" class="hidden">
+      <div id="deploy-panel" class="hud-card">
+        <div class="grain-row">
+          <span class="grain-label">🌾 <span data-i18n="grain">军粮</span></span>
+          <div class="grain-track"><div id="grain-fill"></div></div>
+          <strong id="grain-text">120 / 300</strong>
+        </div>
+        <div class="deploy-buttons">
+          <button class="deploy-btn" data-unit="Cavalry" id="deploy-Cavalry">
+            <span class="hotkey">1</span>
+            <span class="u-icon">🐎</span>
+            <span class="u-name" data-i18n="unitCav">骑兵</span>
+            <span class="u-counter" data-i18n="beatsShield">克盾</span>
+            <span class="u-cost">40粮</span>
+          </button>
+          <button class="deploy-btn" data-unit="Shield" id="deploy-Shield">
+            <span class="hotkey">2</span>
+            <span class="u-icon">🛡️</span>
+            <span class="u-name" data-i18n="unitShd">盾兵</span>
+            <span class="u-counter" data-i18n="beatsArcher">克弓</span>
+            <span class="u-cost">40粮</span>
+          </button>
+          <button class="deploy-btn" data-unit="Archer" id="deploy-Archer">
+            <span class="hotkey">3</span>
+            <span class="u-icon">🏹</span>
+            <span class="u-name" data-i18n="unitArc">弓兵</span>
+            <span class="u-counter" data-i18n="beatsSpear">克枪</span>
+            <span class="u-cost">40粮</span>
+          </button>
+          <button class="deploy-btn" data-unit="Spearman" id="deploy-Spearman">
+            <span class="hotkey">4</span>
+            <span class="u-icon">🔱</span>
+            <span class="u-name" data-i18n="unitSpr">枪兵</span>
+            <span class="u-counter" data-i18n="beatsCav">克骑</span>
+            <span class="u-cost">40粮</span>
+          </button>
+        </div>
+      </div>
+
+      <div id="skill-panel" class="hud-card">
+        <div id="skill-slots" class="skill-slots"></div>
+      </div>
+
+      <div id="right-controls" class="hud-card">
+        <button id="btn-auto-skill" class="btn btn-toggle" data-i18n="autoOff">⚡ 自动技能: 关</button>
+        <button id="btn-esc-quit" class="btn btn-danger-outline" data-i18n="escQuit">⎋ 撤军 (ESC)</button>
+      </div>
+    </div>
+
+    <!-- PRE-BATTLE PREPARATION SCREEN -->
+    <section id="prep-overlay">
+      <div class="prep-container">
+        <div class="prep-header">
+          <div>
+            <h2 data-i18n="prepTitle">剑阁备战大营 · 排兵布阵</h2>
+            <p class="counter-tip" data-i18n="counterRule">
+              兵种克制：🔱枪兵 &gt; 🐎骑兵 &gt; 🛡️盾兵 &gt; 🏹弓兵 &gt; 🔱枪兵 ｜ 全战斗兵种 &gt; 🪵攻城器械 &gt; 🏰剑阁城门
+            </p>
+          </div>
+          <div class="resources-bar">
+            <div class="res-pill">🪵 <span data-i18n="wood">木材</span> <strong id="res-wood">1500</strong></div>
+            <div class="res-pill">⚒️ <span data-i18n="iron">铁矿</span> <strong id="res-iron">1500</strong></div>
+            <div class="res-pill">🪙 <span data-i18n="gold">金币</span> <strong id="res-gold">2500</strong></div>
+          </div>
+        </div>
+
+        <div class="prep-grid">
+          <!-- LEFT COLUMN: LEVEL, DIFFICULTY (PRE-BATTLE ONLY), 4 UPGRADES WITH MAX STATE -->
+          <div class="prep-card">
+            <h3 data-i18n="selectLevel">1. 选择关卡（通关解锁下一关）</h3>
+            <div class="level-row" id="level-buttons"></div>
+            <div id="level-lock-toast" class="lock-toast"></div>
+
+            <h3 style="margin-top:12px;" data-i18n="selectDiff">2. 战前难度（开战后锁定不可更改）</h3>
+            <div class="diff-row" id="prep-diff-buttons"></div>
+            <div id="diff-desc-box" class="diff-desc"></div>
+
+            <h3 style="margin-top:12px;" data-i18n="armyUpgrade">3. 蜀军军备强化</h3>
+            <div class="upgrade-list">
+              <div class="upg-row">
+                <div>
+                  <strong data-i18n="upgAtk">全军攻击</strong> <span id="upg-atk-lv">Lv.0</span>
+                  <div class="upg-sub" id="upg-atk-bonus">+0% ATK</div>
+                </div>
+                <button class="btn btn-gold-sm" id="btn-upg-atk">🪵80 ⚒️100</button>
+              </div>
+              <div class="upg-row">
+                <div>
+                  <strong data-i18n="upgDef">全军防御</strong> <span id="upg-def-lv">Lv.0</span>
+                  <div class="upg-sub" id="upg-def-bonus">+0% DEF</div>
+                </div>
+                <button class="btn btn-gold-sm" id="btn-upg-def">🪵100 ⚒️90</button>
+              </div>
+              <div class="upg-row">
+                <div>
+                  <strong data-i18n="upgHp">全军生命</strong> <span id="upg-hp-lv">Lv.0</span>
+                  <div class="upg-sub" id="upg-hp-bonus">+0% HP</div>
+                </div>
+                <button class="btn btn-gold-sm" id="btn-upg-hp">🪵110 ⚒️70</button>
+              </div>
+              <div class="upg-row">
+                <div>
+                  <strong data-i18n="upgArmy">驻防扩编</strong> <span id="upg-army-lv">Lv.0</span>
+                  <div class="upg-sub" id="upg-army-bonus">+0 队</div>
+                </div>
+                <button class="btn btn-gold-sm" id="btn-upg-army">🪙 150</button>
+              </div>
+            </div>
+          </div>
+
+          <!-- RIGHT COLUMN: TOP 3 DRAG-AND-SWAP SLOTS (DEFAULT EMPTY) + 10 SHU GENERALS WITH RED "推荐" -->
+          <div class="prep-card">
+            <div class="roster-header">
+              <h3 data-i18n="selectGenerals">4. 点将出征（拖动大将上阵/左右互换，或点 '+' 槽位选择 · Q / W / E）</h3>
+              <span id="selected-summary" class="selected-pill">0 / 3</span>
+            </div>
+
+            <!-- TOP 3 DEPLOYMENT SLOTS -->
+            <div id="top-deploy-slots" class="top-deploy-slots"></div>
+
+            <!-- BOTTOM 10 SHU GENERALS -->
+            <div id="general-grid" class="general-grid"></div>
+          </div>
+        </div>
+
+        <div class="prep-footer">
+          <div id="prep-hint" class="prep-hint" data-i18n="prepHint">
+            提示：拖动武将到上方槽位可上阵或左右换位（像皇室战争一样带黄框摇晃效果）；右上角红色「推荐」为本关高胜率名将！
+          </div>
+          <button id="btn-start-battle" class="btn btn-primary-lg" data-i18n="startBattle">⚔️ 开启剑阁攻防战</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- FLOATING CLASH-ROYALE DRAG GHOST CARD -->
+    <div id="drag-ghost" class="drag-ghost hidden">
+      <img id="drag-ghost-img" alt="" />
+      <div id="drag-ghost-name"></div>
+    </div>
+
+    <!-- RESULT MODAL (BRIGHT YELLOW ANIMATED VICTORY vs BLOOD-RED "败北" ANIMATED DEFEAT) -->
+    <div id="result-modal" class="modal-backdrop hidden">
+      <div id="result-rays" class="result-rays"></div>
+      <div id="result-card" class="modal-card">
+        <div id="result-badge" class="result-badge">大获全胜</div>
+        <h2 id="result-title">大 获 全 胜！</h2>
+        <div class="result-inner-body">
+          <p id="result-desc"></p>
+          <div id="result-loot" class="result-loot"></div>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-result-prep" class="btn btn-gold" data-i18n="backPrep">返回备战大营</button>
+          <button id="btn-result-next" class="btn btn-primary-lg" data-i18n="nextBattle">下一关 / 再战</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- 5 CONSECUTIVE DEFEATS DIFFICULTY SUGGESTION MODAL -->
+    <div id="diff-suggest-modal" class="modal-backdrop hidden">
+      <div class="modal-card compact suggest-card">
+        <h2 id="diff-suggest-title">连续战败 5 场 · 是否调整难度？</h2>
+        <p id="diff-suggest-desc"></p>
+        <div class="modal-actions">
+          <button id="btn-suggest-keep" class="btn btn-ghost-lg">保持当前难度</button>
+          <button id="btn-suggest-lower" class="btn btn-primary-lg">降低难度</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- ESC QUIT CONFIRMATION MODAL -->
+    <div id="quit-modal" class="modal-backdrop hidden">
+      <div class="modal-card compact">
+        <h2 data-i18n="quitTitle">确认退出当前战局？</h2>
+        <p data-i18n="quitDesc">当前战斗已暂停。退出将返回备战大营并重置本场进度。</p>
+        <div class="modal-actions">
+          <button id="btn-quit-no" class="btn btn-ghost-lg" data-i18n="quitNo">取消 / No</button>
+          <button id="btn-quit-yes" class="btn btn-danger-lg" data-i18n="quitYes">确认退出 / Yes</button>
+        </div>
+      </div>
+    </div>
+
+    <!-- SETTINGS MODAL -->
+    <div id="settings-modal" class="modal-backdrop hidden">
+      <div class="modal-card compact">
+        <h2 data-i18n="settingsTitle">游戏设置</h2>
+        <div class="setting-group">
+          <label><span data-i18n="bgmVol">背景音乐音量</span> <strong id="lbl-bgm">65%</strong></label>
+          <input type="range" id="vol-bgm" min="0" max="100" value="65" />
+        </div>
+        <div class="setting-group">
+          <label><span data-i18n="sfxVol">战斗音效音量</span> <strong id="lbl-sfx">85%</strong></label>
+          <input type="range" id="vol-sfx" min="0" max="100" value="85" />
+        </div>
+        <div class="setting-group">
+          <label><span data-i18n="voiceVol">武将配音音量</span> <strong id="lbl-voice">100%</strong></label>
+          <input type="range" id="vol-voice" min="0" max="100" value="100" />
+        </div>
+        <div class="setting-group">
+          <label data-i18n="settingsDiff">难度设置</label>
+          <div id="settings-diff-lock-note" class="lock-note"></div>
+          <div class="diff-row" id="settings-diff-buttons"></div>
+        </div>
+        <div class="setting-group">
+          <button id="btn-reset-save" class="btn btn-danger-outline" style="width:100%;" data-i18n="resetSave">重置存档（恢复第 1 关）</button>
+        </div>
+        <div class="modal-actions">
+          <button id="btn-settings-close" class="btn btn-gold" data-i18n="close">关闭</button>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <script src="game.js"></script>
+</body>
+</html>

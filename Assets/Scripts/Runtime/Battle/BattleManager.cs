@@ -14,6 +14,7 @@ namespace JiangeTD
         public GameObject TerrainObject { get; private set; }
 
         public Vector3 WeiCampWorldPos { get; private set; }
+        public Vector3 WeiCampGateWorldPos { get; private set; }
         public Vector3 CityGateWorldPos { get; private set; }
         public Vector3 JiangeExitWorldPos { get; private set; }
 
@@ -40,9 +41,21 @@ namespace JiangeTD
         public float BattleSpeedMultiplier { get; private set; } = 1.0f;
         public LootReward LastVictoryLoot { get; private set; }
 
+        // Tactical Counter Gameplay: Command Grain (粮草) & Random Wave Archetype Intel
+        public float BattleGrain { get; private set; } = 120f;
+        public const float MaxBattleGrain = 300f;
+        public const float DeploySquadGrainCost = 40f;
+        public UnitType CurrentWaveMainTroop { get; private set; } = UnitType.Cavalry;
+        public UnitType RecommendedCounterTroop => CombatRules.GetCounterUnitType(CurrentWaveMainTroop);
+        public bool IsBattleActive =>
+            CurrentState == BattleState.CombatPreGate ||
+            CurrentState == BattleState.GateBreachedTransition ||
+            CurrentState == BattleState.CombatJiange;
+
         public event Action<GeneralDefinition, Faction> OnSkillCutInTriggered;
         public event Action OnGateBreachBannerTriggered;
         public event Action<BattleState, LootReward> OnBattleEnded;
+        public event Action<int, int, UnitType, UnitType> OnWaveIntelAnnounced;
 
         private readonly List<Vector3> _roadWaypoints = new List<Vector3>();
         private readonly List<Vector3> _mountainAmbushSlots = new List<Vector3>();
@@ -63,6 +76,8 @@ namespace JiangeTD
         private Transform _unitsContainer;
         private Coroutine _waveSpawnCoroutine;
         private bool _allWavesFinishedSpawning;
+        private int _tacticalDeployCounter;
+        private float _lastCounterCalloutTime;
 
         private void Awake()
         {
@@ -103,7 +118,8 @@ namespace JiangeTD
 
             AudioManager.Instance.ApplySettings(
                 PlayerProgressionManager.Instance.State.bgmVolume,
-                PlayerProgressionManager.Instance.State.sfxVolume);
+                PlayerProgressionManager.Instance.State.sfxVolume,
+                PlayerProgressionManager.Instance.State.voiceVolume);
             AudioManager.Instance.StartWarBgm();
 
             if (TerrainObject == null)
@@ -125,29 +141,30 @@ namespace JiangeTD
         {
             GameBootstrapper.ApplyUltraHdRenderQuality();
 
+            // Warm sandy desert-canyon lighting & golden-ochre atmospheric haze
             RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Flat;
-            RenderSettings.ambientLight = new Color(0.36f, 0.36f, 0.38f, 1f);
+            RenderSettings.ambientLight = new Color(0.46f, 0.40f, 0.33f, 1f);
             RenderSettings.fog = true;
             RenderSettings.fogMode = FogMode.ExponentialSquared;
-            RenderSettings.fogColor = new Color(0.11f, 0.12f, 0.14f, 1f);
-            RenderSettings.fogDensity = 0.0032f;
+            RenderSettings.fogColor = new Color(0.24f, 0.20f, 0.16f, 1f);
+            RenderSettings.fogDensity = 0.0028f;
 
             if (FindFirstObjectByType<Light>() == null)
             {
                 var sunGo = new GameObject("DirectionalWarSunLight");
                 var light = sunGo.AddComponent<Light>();
                 light.type = LightType.Directional;
-                light.color = new Color(1.0f, 0.93f, 0.82f, 1f);
-                light.intensity = 1.32f;
+                light.color = new Color(1.0f, 0.89f, 0.72f, 1f);
+                light.intensity = 1.42f;
                 light.shadows = LightShadows.Soft;
-                light.shadowStrength = 0.72f;
-                sunGo.transform.rotation = Quaternion.Euler(48f, -34f, 0f);
+                light.shadowStrength = 0.74f;
+                sunGo.transform.rotation = Quaternion.Euler(46f, -34f, 0f);
 
                 var rimGo = new GameObject("CoolRimFillLight");
                 var rim = rimGo.AddComponent<Light>();
                 rim.type = LightType.Directional;
-                rim.color = new Color(0.58f, 0.68f, 0.85f, 1f);
-                rim.intensity = 0.38f;
+                rim.color = new Color(0.76f, 0.68f, 0.56f, 1f);
+                rim.intensity = 0.42f;
                 rim.shadows = LightShadows.None;
                 rimGo.transform.rotation = Quaternion.Euler(32f, 145f, 0f);
             }
@@ -178,12 +195,14 @@ namespace JiangeTD
 
                 // Extract exact world-space positions from FBX markers
                 weiMarker = FindChildContaining(TerrainObject.transform, "Marker_WeiCamp");
+                Transform weiGateMarker = FindChildContaining(TerrainObject.transform, "Marker_WeiCampGate");
                 Transform gateMarker = FindChildContaining(TerrainObject.transform, "Marker_CityGate");
                 Transform exitMarker = FindChildContaining(TerrainObject.transform, "Marker_JiangeExit");
 
                 if (weiMarker != null && gateMarker != null && exitMarker != null)
                 {
                     WeiCampWorldPos = weiMarker.position;
+                    WeiCampGateWorldPos = weiGateMarker != null ? weiGateMarker.position : (WeiCampWorldPos + new Vector3(5.3f, 0f, 0f));
                     CityGateWorldPos = gateMarker.position;
                     JiangeExitWorldPos = exitMarker.position;
 
@@ -229,6 +248,7 @@ namespace JiangeTD
                 {
                     var cfg = JsonUtility.FromJson<TerrainLayoutConfig>(jsonAsset.text);
                     WeiCampWorldPos = cfg.weiCamp.ToVector3();
+                    WeiCampGateWorldPos = WeiCampWorldPos + new Vector3(5.3f, 0f, 0f);
                     CityGateWorldPos = cfg.cityGate.ToVector3();
                     JiangeExitWorldPos = cfg.jiangeExit.ToVector3();
                     foreach (var v in cfg.roadWaypoints) _roadWaypoints.Add(v.ToVector3());
@@ -280,44 +300,55 @@ namespace JiangeTD
                     var m = mats[i];
                     if (m == null) continue;
                     string mn = m.name;
-                    if (mn.Contains("Road"))
+                    if (mn.Contains("Road") || mn.Contains("Sand"))
                     {
                         m.mainTexture = texRoad;
-                        m.color = new Color(0.95f, 0.92f, 0.86f, 1f);
-                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.12f);
+                        m.color = new Color(1.0f, 0.94f, 0.82f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
                     }
-                    else if (mn.Contains("Cliff") || mn.Contains("Rock"))
+                    else if (mn.Contains("Cliff") || mn.Contains("Rock") || mn.Contains("Boulder"))
                     {
                         m.mainTexture = texRock;
-                        m.color = new Color(0.92f, 0.92f, 0.90f, 1f);
-                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
+                        m.color = new Color(0.98f, 0.91f, 0.79f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.14f);
                     }
-                    else if (mn.Contains("Grass") || mn.Contains("Pine"))
+                    else if (mn.Contains("Needles") || mn.Contains("Foliage") || mn.Contains("Canopy"))
                     {
+                        // Keep lush ancient pine / dry cypress greens rich on high-poly tree canopies!
                         m.mainTexture = texGrass;
-                        m.color = mn.Contains("Needles") ? new Color(0.72f, 0.88f, 0.72f, 1f) : Color.white;
+                        if (mn.Contains("Light") || mn.Contains("Gold"))
+                            m.color = new Color(0.58f, 0.68f, 0.42f, 1f);
+                        else
+                            m.color = new Color(0.36f, 0.50f, 0.30f, 1f);
                         if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.10f);
+                    }
+                    else if (mn.Contains("Grass") || mn.Contains("Steppe") || mn.Contains("Scrub"))
+                    {
+                        // Sandy ochre desert steppe terrain
+                        m.mainTexture = texGrass;
+                        m.color = new Color(1.0f, 0.95f, 0.84f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.08f);
                     }
                     else if (mn.Contains("Stone") || mn.Contains("Platform"))
                     {
                         m.mainTexture = texBrick;
                         m.mainTextureScale = new Vector2(3f, 2f);
-                        m.color = new Color(0.92f, 0.92f, 0.94f, 1f);
-                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.22f);
+                        m.color = new Color(0.98f, 0.92f, 0.84f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
                     }
                     else if (mn.Contains("Roof") || mn.Contains("Tile"))
                     {
                         m.mainTexture = texRoof;
                         m.mainTextureScale = new Vector2(3f, 3f);
                         m.color = Color.white;
-                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.35f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.32f);
                     }
-                    else if (mn.Contains("Timber") || mn.Contains("Wood") || mn.Contains("Trunk"))
+                    else if (mn.Contains("Timber") || mn.Contains("Wood") || mn.Contains("Trunk") || mn.Contains("Bark") || mn.Contains("Juma"))
                     {
                         m.mainTexture = texWood;
                         m.mainTextureScale = new Vector2(2f, 2f);
-                        m.color = new Color(0.95f, 0.90f, 0.85f, 1f);
-                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.18f);
+                        m.color = new Color(0.96f, 0.88f, 0.78f, 1f);
+                        if (m.HasProperty("_Glossiness")) m.SetFloat("_Glossiness", 0.16f);
                     }
                 }
                 r.materials = mats;
@@ -349,10 +380,13 @@ namespace JiangeTD
 
             if (weiFlagPrefab != null)
             {
+                Vector3 campGateRef = WeiCampGateWorldPos != Vector3.zero ? WeiCampGateWorldPos : (WeiCampWorldPos + new Vector3(4.5f, 0f, 0f));
                 Vector3[] weiFlagSpots =
                 {
-                    WeiCampWorldPos + new Vector3(1.5f, 0f, 3.2f),
-                    WeiCampWorldPos + new Vector3(1.5f, 0f, -3.2f)
+                    campGateRef + new Vector3(1.8f, 0f,  3.5f),
+                    campGateRef + new Vector3(1.8f, 0f, -3.5f),
+                    WeiCampWorldPos + new Vector3(-1.4f, 0f,  4.4f),
+                    WeiCampWorldPos + new Vector3(-1.4f, 0f, -4.4f)
                 };
                 foreach (var spot in weiFlagSpots)
                 {
@@ -362,6 +396,10 @@ namespace JiangeTD
                     CityGateController.SnapHierarchyBottomToGround(f.transform, spot.y);
                     _battlefieldProps.Add(f);
                 }
+
+                // Attach persistent billowing dust & smoke curtain at the Wei Camp Gatehouse!
+                var campSmoke = BattleVfxAndCameraController.Instance?.AttachWeiCampAtmosphereVfx(campGateRef);
+                if (campSmoke != null) _battlefieldProps.Add(campSmoke);
             }
 
             if (shuFlagPrefab != null)
@@ -388,6 +426,108 @@ namespace JiangeTD
                     _battlefieldProps.Add(f);
                 }
             }
+
+            SpawnBattlefieldDecorAndWallBarricades();
+        }
+
+        /// <summary>
+        /// Spawns battlefield ground decor (fallen flags & discarded armor/shields) and flanking wall-base
+        /// cheval-de-frise barricades (拒马阵) at exact surface-sampled FBX terrain markers.
+        /// </summary>
+        private void SpawnBattlefieldDecorAndWallBarricades()
+        {
+            // 1. Flanking wall-base Cheval-de-Frise (拒马阵) lining the north & south fortress walls facing Wei
+            var jumaPrefab = Resources.Load<GameObject>("Models/Prop_Barricade_Juma");
+            if (jumaPrefab != null)
+            {
+                var wallPositions = CollectTerrainMarkerPositions("Marker_WallJuma_", 12);
+                if (wallPositions.Count == 0)
+                {
+                    float[] fallbackZ = { 5.6f, 8.1f, 10.6f, 13.1f, -7.8f, -10.3f, -12.8f };
+                    foreach (float z in fallbackZ)
+                        wallPositions.Add(new Vector3(CityGateWorldPos.x - 2.45f, 0f, z));
+                }
+
+                for (int i = 0; i < wallPositions.Count; i++)
+                {
+                    Vector3 pos = wallPositions[i];
+                    float yaw = (pos.z > 0f ? 8f : -8f) + ((i % 2 == 0) ? 5f : -5f);
+                    var bar = Instantiate(jumaPrefab, pos, Quaternion.Euler(0f, yaw, 0f));
+                    bar.name = $"WallFlank_BarricadeJuma_{i}";
+                    bar.transform.localScale = Vector3.one * 1.04f;
+                    ApplyHdTexturesToHierarchy(bar);
+                    CityGateController.SnapHierarchyBottomToGround(bar.transform, pos.y);
+                    _battlefieldProps.Add(bar);
+                }
+            }
+
+            // 2. Discarded Three Kingdoms Armor, Helmets, Cracked Shields & Weapons on the Sandy Battlefield
+            var armorPrefab = Resources.Load<GameObject>("Models/Prop_Decor_BattleArmor");
+            if (armorPrefab != null)
+            {
+                var armorPositions = CollectTerrainMarkerPositions("Marker_DecorArmor_", 20);
+                if (armorPositions.Count == 0)
+                {
+                    armorPositions.Add(new Vector3(-32.2f, 0f, 4.4f));
+                    armorPositions.Add(new Vector3(-31.5f, 0f, -4.6f));
+                    armorPositions.Add(new Vector3(5.4f, 0f, -2.4f));
+                }
+
+                float[] armorYaws = { 32f, 148f, 65f, 215f, 110f, 285f, 48f, 175f, 24f, 240f, 132f, 310f };
+                for (int i = 0; i < armorPositions.Count; i++)
+                {
+                    Vector3 pos = armorPositions[i];
+                    float yaw = armorYaws[i % armorYaws.Length];
+                    float scale = 0.94f + (i % 3) * 0.06f;
+                    var prop = Instantiate(armorPrefab, pos, Quaternion.Euler(0f, yaw, 0f));
+                    prop.name = $"Decor_BattleArmor_{i}";
+                    prop.transform.localScale = Vector3.one * scale;
+                    ApplyHdTexturesToHierarchy(prop);
+                    CityGateController.SnapHierarchyBottomToGround(prop.transform, pos.y);
+                    _battlefieldProps.Add(prop);
+                }
+            }
+
+            // 3. Fallen / Slanted War Flags stuck in the Sandy Battlefield (Wei & Shu banners)
+            var fallenFlagPrefab = Resources.Load<GameObject>("Models/Prop_Decor_FallenFlag");
+            if (fallenFlagPrefab != null)
+            {
+                var flagPositions = CollectTerrainMarkerPositions("Marker_DecorFlag_", 20);
+                if (flagPositions.Count == 0)
+                {
+                    flagPositions.Add(new Vector3(-33.0f, 0f, -5.4f));
+                    flagPositions.Add(new Vector3(4.6f, 0f, -3.2f));
+                }
+
+                float[] flagYaws = { 28f, 140f, 210f, 72f, 255f, 115f, 305f, 185f, 45f, 160f };
+                for (int i = 0; i < flagPositions.Count; i++)
+                {
+                    Vector3 pos = flagPositions[i];
+                    // Left-side closer to Wei camp mostly Wei banners, right-side / gate mostly Shu banners
+                    bool isShu = pos.x > -10f ? (i % 3 != 0) : (i % 2 == 1);
+                    float yaw = flagYaws[i % flagYaws.Length];
+                    float scale = 0.94f + (i % 3) * 0.05f;
+                    var prop = Instantiate(fallenFlagPrefab, pos, Quaternion.Euler(0f, yaw, 0f));
+                    prop.name = $"Decor_FallenFlag_{i}";
+                    prop.transform.localScale = Vector3.one * scale;
+                    ApplyHdTexturesToHierarchy(prop);
+                    UnitController.ApplyBannerTexture(prop.transform, isShu ? "Textures/flag_shu" : "Textures/flag_wei");
+                    CityGateController.SnapHierarchyBottomToGround(prop.transform, pos.y);
+                    _battlefieldProps.Add(prop);
+                }
+            }
+        }
+
+        private List<Vector3> CollectTerrainMarkerPositions(string prefix, int maxCount)
+        {
+            var result = new List<Vector3>();
+            if (TerrainObject == null) return result;
+            for (int i = 0; i < maxCount; i++)
+            {
+                var m = FindChildContaining(TerrainObject.transform, $"{prefix}{i:D2}");
+                if (m != null) result.Add(m.position);
+            }
+            return result;
         }
 
         private void SpawnOrResetCityGate()
@@ -423,7 +563,18 @@ namespace JiangeTD
             IsPaused = false;
             Time.timeScale = BattleSpeedMultiplier;
             LastVictoryLoot = null;
-            CurrentLevel = PlayerProgressionManager.Instance != null ? PlayerProgressionManager.Instance.State.currentLevel : 1;
+            BattleGrain = 120f;
+            _tacticalDeployCounter = 0;
+            if (PlayerProgressionManager.Instance != null)
+            {
+                var st = PlayerProgressionManager.Instance.State;
+                st.currentLevel = Mathf.Clamp(st.currentLevel, 1, Mathf.Clamp(st.maxUnlockedLevel, 1, 3));
+                CurrentLevel = st.currentLevel;
+            }
+            else
+            {
+                CurrentLevel = 1;
+            }
             ActiveLevelConfig = CombatRules.GetLevelConfig(CurrentLevel);
             TotalWaves = ActiveLevelConfig.waveCount; // Level 1: 3 waves, Level 2: 4 waves, Level 3: 5 waves!
             CurrentWave = 0;
@@ -432,7 +583,7 @@ namespace JiangeTD
             // 1. Pick 3 Random Cao Wei Generals (from 10 Wei Generals)
             _activeWeiGenerals = PlayerProgressionManager.PickRandomThreeWeiGenerals(randomSeed);
 
-            // 2. Gather Player's Selected 3 Shu Han Generals (from 10 Shu Generals)
+            // 2. Gather Player's Selected Shu Han Generals (from 10 Shu Generals)
             _activeShuGenerals = new List<GeneralDefinition>();
             foreach (var id in PlayerProgressionManager.Instance.State.selectedShuGenerals)
             {
@@ -441,8 +592,13 @@ namespace JiangeTD
             }
             if (_activeShuGenerals.Count == 0)
             {
-                _activeShuGenerals.Add(GeneralDatabase.ShuGenerals[0]);
+                // Fallback when invoked directly in headless/automated tests with empty slots
+                _activeShuGenerals.Add(GeneralDatabase.GetById("shu_guanyu") ?? GeneralDatabase.ShuGenerals[0]);
+                _activeShuGenerals.Add(GeneralDatabase.GetById("shu_zhangfei") ?? GeneralDatabase.ShuGenerals[1]);
+                _activeShuGenerals.Add(GeneralDatabase.GetById("shu_zhugeliang") ?? GeneralDatabase.ShuGenerals[3]);
             }
+
+            AudioManager.Instance?.StartWarBgm();
 
             // 3. Deploy Shu High-Cliff Ambushers (Mountain Road + Jiange) & Inner Garrisons + 3 Shu Generals!
             SpawnShuDefenseForces();
@@ -530,62 +686,162 @@ namespace JiangeTD
 
         private IEnumerator SpawnWeiAssaultWavesRoutine()
         {
-            var prog = PlayerProgressionManager.Instance;
-            CombatRules.GetDifficultyMultipliers(prog.State.difficulty, out float weiDiffMult, out _, out _);
-
             float[] lanes = { -1.15f, 1.15f, -0.45f, 0.45f, 0.0f, -0.85f, 0.85f };
+            UnitType[] wavePool = { UnitType.Cavalry, UnitType.Shield, UnitType.Archer, UnitType.Spearman };
+            UnitType prevWaveType = UnitType.SiegeRam;
 
             for (int wave = 1; wave <= TotalWaves; wave++)
             {
                 CurrentWave = wave;
 
-                // 前3波各由1名随机曹魏大将统率出征
+                // Roll a random featured enemy troop archetype for this wave (avoiding back-to-back repeats!)
+                UnitType waveMainTroop = wavePool[UnityEngine.Random.Range(0, wavePool.Length)];
+                if (waveMainTroop == prevWaveType)
+                {
+                    int idx = Array.IndexOf(wavePool, waveMainTroop);
+                    waveMainTroop = wavePool[(idx + 1 + UnityEngine.Random.Range(0, 3)) % wavePool.Length];
+                }
+                prevWaveType = waveMainTroop;
+                CurrentWaveMainTroop = waveMainTroop;
+                OnWaveIntelAnnounced?.Invoke(wave, TotalWaves, waveMainTroop, CombatRules.GetCounterUnitType(waveMainTroop));
+
+                // Brief tactical warning pause (1.6s) so player reads the Wave Intel & deploys counter squads!
+                yield return new WaitForSeconds(1.6f);
+
+                // 前3波各由1名随机曹魏大将统率出征（从魏军大营营门踏烟尘杀出！）
                 if (wave - 1 < _activeWeiGenerals.Count)
                 {
                     var weiGenDef = _activeWeiGenerals[wave - 1];
-                    var weiGenUnit = SpawnSingleUnit(Faction.Wei, UnitType.General, WeiCampWorldPos, false, false, 0f, weiDiffMult, weiGenDef);
+                    var weiGenUnit = SpawnSingleUnit(Faction.Wei, UnitType.General, WeiCampWorldPos, false, false, 0f, 1.0f, weiGenDef);
+                    weiGenUnit.PlayCampMarchOutEmerge();
+                    BattleVfxAndCameraController.Instance?.SpawnCampMarchOutDustVfx(WeiCampGateWorldPos);
                     _activeWeiGeneralUnits.Add(weiGenUnit);
                     yield return new WaitForSeconds(0.80f);
                 }
 
-                // 每波首辆重型覆铁攻城冲车 (4500 HP)，沿中线直推城门！
+                // 每波首辆重型覆铁攻城冲车 (4500 HP)，从大营推出沿中线直逼城门！
                 if (!CityGate.IsBreached)
                 {
-                    SpawnSingleUnit(Faction.Wei, UnitType.SiegeRam, WeiCampWorldPos, false, false, 0f, weiDiffMult);
+                    var ram = SpawnSingleUnit(Faction.Wei, UnitType.SiegeRam, WeiCampWorldPos, false, false, 0f, 1.0f);
+                    ram.PlayCampMarchOutEmerge();
+                    BattleVfxAndCameraController.Instance?.SpawnCampMarchOutDustVfx(WeiCampGateWorldPos);
                     yield return new WaitForSeconds(0.95f);
                 }
 
-                // 扩充后的曹魏主力大军阵列（每波 16 名士兵 + 第2辆支援攻城车；第3关含精英部队！）
-                UnitType[] waveSquad =
+                // 70% 随机主打兵种 + 30% 混编护卫，鼓励玩家按「枪克骑、骑克盾、盾克弓、弓克枪」实时派兵克制！
+                UnitType supportA = wavePool[(Array.IndexOf(wavePool, waveMainTroop) + 1) % 4];
+                UnitType supportB = wavePool[(Array.IndexOf(wavePool, waveMainTroop) + 3) % 4];
+                UnitType[] waveSquad = new UnitType[16];
+                for (int k = 0; k < 16; k++)
                 {
-                    UnitType.Shield, UnitType.Shield, UnitType.Shield, UnitType.Shield,
-                    UnitType.Spearman, UnitType.Spearman, UnitType.Spearman, UnitType.Spearman,
-                    UnitType.Cavalry, UnitType.Cavalry, UnitType.Cavalry, UnitType.Cavalry,
-                    UnitType.Archer, UnitType.Archer, UnitType.Archer, UnitType.Archer
-                };
+                    if (k % 5 == 3) waveSquad[k] = supportA;
+                    else if (k % 5 == 4) waveSquad[k] = supportB;
+                    else waveSquad[k] = waveMainTroop;
+                }
 
                 for (int i = 0; i < waveSquad.Length; i++)
                 {
                     if (i == 8 && !CityGate.IsBreached)
                     {
-                        SpawnSingleUnit(Faction.Wei, UnitType.SiegeRam, WeiCampWorldPos, false, false, 0f, weiDiffMult);
+                        var ram2 = SpawnSingleUnit(Faction.Wei, UnitType.SiegeRam, WeiCampWorldPos, false, false, 0f, 1.0f);
+                        ram2.PlayCampMarchOutEmerge();
+                        BattleVfxAndCameraController.Instance?.SpawnCampMarchOutDustVfx(WeiCampGateWorldPos);
                         yield return new WaitForSeconds(0.85f);
                     }
 
                     // Level 3 spawns Elite Cao Wei Vanguard troops (every 4th soldier is an Elite!)
                     bool spawnElite = ActiveLevelConfig.hasEliteTroops && (i % 4 == 0);
                     float lane = lanes[i % lanes.Length];
-                    SpawnSingleUnit(Faction.Wei, waveSquad[i], WeiCampWorldPos + new Vector3(0f, 0f, lane), false, false, lane, weiDiffMult, null, spawnElite);
+                    var soldier = SpawnSingleUnit(Faction.Wei, waveSquad[i], WeiCampWorldPos + new Vector3(0f, 0f, lane), false, false, lane, 1.0f, null, spawnElite);
+                    soldier.PlayCampMarchOutEmerge();
+                    if (i % 3 == 0)
+                        BattleVfxAndCameraController.Instance?.SpawnCampMarchOutDustVfx(WeiCampGateWorldPos + new Vector3(0f, 0f, lane * 0.6f));
                     yield return new WaitForSeconds(0.48f);
                 }
 
                 if (wave < TotalWaves)
                 {
-                    yield return new WaitForSeconds(5.0f);
+                    yield return new WaitForSeconds(4.5f);
                 }
             }
 
             _allWavesFinishedSpawning = true;
+        }
+
+        /// <summary>
+        /// Player deploys a 3-soldier Shu Han tactical counter squad in real time using Command Grain (粮草)!
+        /// </summary>
+        public bool TryDeployShuTacticalSquad(UnitType troopType)
+        {
+            if (!IsBattleActive || IsPaused) return false;
+            if (troopType != UnitType.Cavalry && troopType != UnitType.Shield &&
+                troopType != UnitType.Archer && troopType != UnitType.Spearman)
+                return false;
+            if (BattleGrain < DeploySquadGrainCost) return false;
+
+            BattleGrain = Mathf.Max(0f, BattleGrain - DeploySquadGrainCost);
+            _tacticalDeployCounter++;
+            bool gateBreached = CityGate != null && CityGate.IsBreached;
+            bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
+
+            Vector3 calloutPos;
+            if (troopType == UnitType.Archer)
+            {
+                // Deploy 3 Archers onto tactical high-ground ambush platforms (or inner Jiange cliffs after breach)
+                var slots = gateBreached && _jiangeAmbushSlots.Count > 0 ? _jiangeAmbushSlots : _mountainAmbushSlots;
+                Vector3 anchor = slots.Count > 0
+                    ? slots[_tacticalDeployCounter % slots.Count]
+                    : new Vector3(gateBreached ? 16.0f : -11.0f, 3.85f, 0f);
+                calloutPos = anchor;
+                Vector3[] offsets = { new Vector3(-0.75f, 0f, 0.35f), new Vector3(0.75f, 0f, 0.35f), new Vector3(0f, 0f, -0.65f) };
+                for (int i = 0; i < 3; i++)
+                {
+                    SpawnSingleUnit(Faction.Shu, UnitType.Archer, anchor + offsets[i], true, true, 0f, 1.0f);
+                }
+            }
+            else
+            {
+                // Deploy 3 mobile ground counter troops right onto the active frontline to intercept the incoming Wei wave!
+                float targetX = gateBreached ? 8.5f : -4.8f;
+                float roadZ = SampleRoadZAtX(targetX);
+                calloutPos = new Vector3(targetX, 0f, roadZ);
+                float[] zOffsets = { -1.1f, 0f, 1.1f };
+                for (int i = 0; i < 3; i++)
+                {
+                    float xOff = (i == 1) ? -0.55f : 0.25f;
+                    Vector3 pos = new Vector3(targetX + xOff, 0f, roadZ + zOffsets[i]);
+                    var u = SpawnSingleUnit(Faction.Shu, troopType, pos, false, false, zOffsets[i], 1.0f);
+                    u.PlayCampMarchOutEmerge();
+                }
+            }
+
+            AudioManager.Instance?.PlayUiClick();
+            BattleVfxAndCameraController.Instance?.SpawnCampMarchOutDustVfx(calloutPos);
+            string troopLabel = CombatRules.GetUnitTypeName(troopType, en);
+            bool isCountering = troopType == RecommendedCounterTroop;
+            string msg = isCountering
+                ? (en ? $"★ Counter Squad: {troopLabel}!" : $"★ 克制援军：{troopLabel}出击！")
+                : (en ? $"Deployed: {troopLabel} x3" : $"增援：{troopLabel} x3");
+            BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
+                calloutPos + Vector3.up * 2.6f, msg, isCountering ? new Color(1f, 0.88f, 0.22f) : new Color(0.55f, 0.95f, 0.65f), 1.6f, 0.14f);
+            return true;
+        }
+
+        private float SampleRoadZAtX(float worldX)
+        {
+            if (_roadWaypoints.Count == 0) return 0f;
+            float bestDx = float.MaxValue;
+            float bestZ = 0f;
+            for (int i = 0; i < _roadWaypoints.Count; i++)
+            {
+                float dx = Mathf.Abs(_roadWaypoints[i].x - worldX);
+                if (dx < bestDx)
+                {
+                    bestDx = dx;
+                    bestZ = _roadWaypoints[i].z;
+                }
+            }
+            return bestZ;
         }
 
         public UnitController SpawnSingleUnit(
@@ -617,9 +873,14 @@ namespace JiangeTD
 
             if (faction == Faction.Wei)
             {
-                atkMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemyAtkMult);
-                hpMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemyHpMult);
-                speedMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemySpeedMult);
+                DifficultyLevel diff = PlayerProgressionManager.Instance != null
+                    ? PlayerProgressionManager.Instance.State.difficulty
+                    : DifficultyLevel.Low;
+                CombatRules.GetDifficultyEnemyScaling(diff, out float diffHp, out float diffAtk, out float diffSpd, out _);
+
+                atkMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemyAtkMult) * diffAtk;
+                hpMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemyHpMult) * diffHp;
+                speedMult *= Mathf.Max(1.0f, ActiveLevelConfig.enemySpeedMult) * diffSpd;
             }
 
             string goName = generalDef != null
@@ -811,6 +1072,7 @@ namespace JiangeTD
                 return;
             }
 
+            BattleGrain = Mathf.Min(MaxBattleGrain, BattleGrain + 14.0f * dt);
             TickFactionUnits(_weiUnits, _shuUnits, dt, isAttackingWei: true);
             TickFactionUnits(_shuUnits, _weiUnits, dt, isAttackingWei: false);
             ResolveGroundUnitSeparation(dt);
@@ -829,6 +1091,19 @@ namespace JiangeTD
 
             if (Input.GetKeyDown(keys.pauseKey)) TogglePause();
             if (Input.GetKeyDown(keys.speedToggleKey)) CycleBattleSpeed();
+
+            // Tactical Counter Troop Deployment Hotkeys [1] Cavalry [2] Shield [3] Archer [4] Spearman
+            if (IsBattleActive && !IsPaused)
+            {
+                if (Input.GetKeyDown(KeyCode.Alpha1) && keys.skill1Key != KeyCode.Alpha1 && keys.skill2Key != KeyCode.Alpha1 && keys.skill3Key != KeyCode.Alpha1)
+                    TryDeployShuTacticalSquad(UnitType.Cavalry);
+                else if (Input.GetKeyDown(KeyCode.Alpha2) && keys.skill1Key != KeyCode.Alpha2 && keys.skill2Key != KeyCode.Alpha2 && keys.skill3Key != KeyCode.Alpha2)
+                    TryDeployShuTacticalSquad(UnitType.Shield);
+                else if (Input.GetKeyDown(KeyCode.Alpha3) && keys.skill1Key != KeyCode.Alpha3 && keys.skill2Key != KeyCode.Alpha3 && keys.skill3Key != KeyCode.Alpha3)
+                    TryDeployShuTacticalSquad(UnitType.Archer);
+                else if (Input.GetKeyDown(KeyCode.Alpha4) && keys.skill1Key != KeyCode.Alpha4 && keys.skill2Key != KeyCode.Alpha4 && keys.skill3Key != KeyCode.Alpha4)
+                    TryDeployShuTacticalSquad(UnitType.Spearman);
+            }
         }
 
         public void TogglePause()
@@ -894,9 +1169,82 @@ namespace JiangeTD
                 }
                 else if (isAttackingWei)
                 {
+                    // Regular Wei combat units also attack the closed City Gate (less damage than Siege Ram's 2000!)
+                    if (CityGate != null && !gateBreached)
+                    {
+                        float distToGate = gateX - unit.transform.position.x;
+                        float gateReach = (unit.Type == UnitType.Archer) ? 7.6f : 3.95f;
+                        if (distToGate <= gateReach && distToGate >= 0.8f)
+                        {
+                            unit.FaceTowardWorldPoint(CityGate.transform.position);
+                            if (unit.CanAttackNow())
+                            {
+                                unit.MarkAttackExecuted();
+                                DifficultyLevel diff = PlayerProgressionManager.Instance != null
+                                    ? PlayerProgressionManager.Instance.State.difficulty
+                                    : DifficultyLevel.Low;
+                                CombatRules.GetDifficultyEnemyScaling(diff, out _, out float dAtk, out _, out _);
+                                float gateChip = CombatRules.GetTroopGateDamage(unit.Type) * dAtk;
+                                CityGate.ApplyTroopGateDamage(gateChip, unit.transform.position, unit.Type == UnitType.Archer);
+                            }
+                            continue;
+                        }
+                    }
+
                     // March forward along winding mountain road -> inner city -> Jiange!
                     unit.AdvanceAlongWaypoints(_roadWaypoints, dt, gateBreached, gateX);
                 }
+                else if (!unit.IsStationaryDefender)
+                {
+                    // Mobile Shu Counter Reinforcements actively charge toward the nearest reachable Wei enemy!
+                    AdvanceMobileShuDefender(unit, enemies, dt, gateBreached, gateX);
+                }
+            }
+        }
+
+        private void AdvanceMobileShuDefender(UnitController shuUnit, List<UnitController> weiEnemies, float dt, bool gateBreached, float gateX)
+        {
+            UnitController nearest = null;
+            float bestDist = float.MaxValue;
+            for (int i = 0; i < weiEnemies.Count; i++)
+            {
+                var w = weiEnemies[i];
+                if (w == null || w.IsDead || !HasLineOfSightAcrossClosedGate(shuUnit, w)) continue;
+                float d = Vector3.Distance(shuUnit.transform.position, w.transform.position);
+                if (d < bestDist)
+                {
+                    bestDist = d;
+                    nearest = w;
+                }
+            }
+
+            Vector3 targetPos;
+            if (nearest != null)
+            {
+                targetPos = nearest.transform.position;
+            }
+            else
+            {
+                float holdX = gateBreached ? 8.0f : -10.0f;
+                targetPos = new Vector3(holdX, shuUnit.GroundElevationY, SampleRoadZAtX(holdX) + shuUnit.LaneOffsetZ);
+            }
+
+            Vector3 delta = targetPos - shuUnit.transform.position;
+            delta.y = 0f;
+            if (delta.sqrMagnitude > 0.35f)
+            {
+                Vector3 dir = delta.normalized;
+                Vector3 next = shuUnit.transform.position + dir * (shuUnit.MoveSpeed * dt);
+                if (!gateBreached)
+                {
+                    if (shuUnit.transform.position.x < gateX)
+                        next.x = Mathf.Clamp(next.x, -30.0f, gateX - 2.6f);
+                    else
+                        next.x = Mathf.Max(next.x, gateX + 2.4f);
+                }
+                next = ClampToRoadCorridor(next, shuUnit.GroundElevationY, false, gateX, shuUnit.Type);
+                shuUnit.transform.position = next;
+                shuUnit.FaceTowardWorldPoint(targetPos);
             }
         }
 
@@ -972,6 +1320,10 @@ namespace JiangeTD
         {
             float dmg = ComputeAttackDamage(attacker, defender);
             bool isRanged = attacker.Type == UnitType.Archer || attacker.IsOnHighCliff;
+            bool isHeavy = !isRanged && (attacker.Type == UnitType.General || attacker.Type == UnitType.Cavalry || attacker.Type == UnitType.Spearman);
+            Vector3 hitDir = (defender.transform.position - attacker.transform.position);
+            hitDir.y = 0f;
+            if (hitDir.sqrMagnitude > 0.001f) hitDir.Normalize();
 
             if (isRanged)
             {
@@ -983,14 +1335,42 @@ namespace JiangeTD
                     spawnOrigin,
                     defender.transform.position + Vector3.up * 0.95f,
                     arrowCol);
-                AudioManager.Instance?.PlayArrowShot();
+                AudioManager.Instance?.PlayArrowShot(spawnOrigin);
             }
             else
             {
-                AudioManager.Instance?.PlayMeleeClash();
+                Vector3 impactPos = defender.transform.position + Vector3.up * 1.0f;
+                Color sparkCol = isHeavy ? new Color(1.0f, 0.78f, 0.32f) : new Color(1.0f, 0.92f, 0.72f);
+                BattleVfxAndCameraController.Instance?.SpawnMeleeImpactVfx(impactPos, isHeavy, sparkCol);
+                if (isHeavy)
+                    AudioManager.Instance?.PlayHeavySwordClash(impactPos);
+                else
+                    AudioManager.Instance?.PlayMeleeClash(impactPos);
             }
 
-            defender.ReceiveDirectDamage(dmg);
+            bool wasDead = defender.IsDead;
+            defender.ReceiveDirectDamage(dmg, hitDir, isHeavy);
+
+            // Show crisp golden Counter ("克制!") feedback when counter troop hits its countered target
+            float counterRatio = CombatRules.GetCounterMultiplier(attacker.Type, defender.Type);
+            if (counterRatio >= 1.35f && attacker.UnitFaction == Faction.Shu && (Time.unscaledTime - _lastCounterCalloutTime) > 0.55f)
+            {
+                _lastCounterCalloutTime = Time.unscaledTime;
+                bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
+                BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
+                    defender.transform.position + Vector3.up * 2.2f,
+                    en ? "Counter!" : "克制！",
+                    new Color(1.0f, 0.88f, 0.24f),
+                    0.85f,
+                    0.11f);
+            }
+
+            // Reward Battle Command Grain when Wei invaders are defeated so player can keep deploying counter squads!
+            if (!wasDead && defender.IsDead && defender.UnitFaction == Faction.Wei)
+            {
+                float reward = (defender.Type == UnitType.General || defender.Type == UnitType.SiegeRam) ? 45f : 12f;
+                BattleGrain = Mathf.Min(MaxBattleGrain, BattleGrain + reward);
+            }
 
             // Check Xiahou Dun thorns reflect passive
             if (!isRanged && !defender.IsDead)
@@ -1203,8 +1583,11 @@ namespace JiangeTD
             // 1. Trigger 2D General Portrait Cut-In Flash + Calligraphy Battle Cry Shout!
             OnSkillCutInTriggered?.Invoke(def, caster.UnitFaction);
 
-            // 2. Play Dedicated Skill Audio SFX!
-            AudioManager.Instance?.PlaySfx(def.skillSfxResource, 1.0f);
+            // 2. Play Dedicated Skill Audio SFX + General Voice-Over (with BGM ducking) + 3D General Skill Pose!
+            AudioManager.Instance?.PlayGeneralSkillAudio(def, caster.transform.position);
+            caster.PlayGeneralSkillPose(def);
+            BattleVfxAndCameraController.Instance?.TriggerMicroShake(0.24f, 0.36f);
+            BattleVfxAndCameraController.Instance?.TriggerHitstop(0.045f);
 
             // 3. Spawn World Floating Battle Cry & 3D Particle Skill VFX!
             bool en = PlayerProgressionManager.Instance == null || PlayerProgressionManager.Instance.State.useEnglish;
@@ -1364,6 +1747,7 @@ namespace JiangeTD
                 if (w != null && !w.IsDead && w.transform.position.x >= failThresholdX)
                 {
                     CurrentState = BattleState.Defeat;
+                    PlayerProgressionManager.Instance?.RecordDefeat();
                     AudioManager.Instance?.PlayDefeat();
                     OnBattleEnded?.Invoke(BattleState.Defeat, null);
                     return;

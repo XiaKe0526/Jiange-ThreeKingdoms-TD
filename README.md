@@ -57,3 +57,13 @@
 - `Tab`：1x / 2x 战斗倍速切换
 - `R`：战场镜头复位
 - `ESC`：打开 / 关闭系统设置菜单
+
+---
+
+## 四、 如何构建 WebGL（How to Build for WebGL）
+
+1. 在 Unity 6 (`6000.3.29f1` 或更高 6000.x) 中打开工程与场景 `Assets/Scenes/JiangeBattleScene.unity`。
+2. 确保 `Assets/StreamingAssets/JiangeIntro.mp4` 存在（启动时由 `IntroVideoController.cs` 通过 `VideoPlayer` 播放，支持暂停、静音与跳过）。
+3. 打开 **File → Build Profiles**（或 **Build Settings**），选择 **Web** 平台（如需切换平台请先点击 **Switch Platform**）。
+4. 确认 **Project Settings → Player → Web → Publishing Settings** 已启用 **Decompression Fallback**（项目已默认开启 `webGLDecompressionFallback: 1`，以兼容 `itch.io` / `Unity Play` 及各大桌面浏览器）。
+5. 点击 **Build** 选择输出文件夹；将输出目录中的 `index.html`、`Build/`、`StreamingAssets/`、`TemplateData/` 压缩为 `.zip` 即可上传至 `itch.io`（选 `HTML` 并勾选 `This file will be played in the browser`）或 `Unity Play`。

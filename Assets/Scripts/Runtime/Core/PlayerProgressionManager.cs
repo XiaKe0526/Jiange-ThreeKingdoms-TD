@@ -30,8 +30,10 @@ namespace JiangeTD
         public DifficultyLevel difficulty = DifficultyLevel.Low;
         public int currentLevel = 1;
         public int maxUnlockedLevel = 1;
+        public int consecutiveDefeats = 0;
         public float bgmVolume = 0.80f;
         public float sfxVolume = 0.90f;
+        public float voiceVolume = 1.00f;
         public bool autoCastShuSkills = false;
         public bool useEnglish = true; // Default language: English
 
@@ -49,7 +51,9 @@ namespace JiangeTD
 
     public class PlayerProgressionManager : MonoBehaviour
     {
-        private const string SavePrefKey = "JiangeTD_SaveState_v3";
+        public const string SavePrefKey = "JiangeTD_SaveState_v6";
+        public const int MaxStatUpgradeLevel = 10;
+        public const int MaxExtraArmyLevel = 6;
         public static PlayerProgressionManager Instance { get; private set; }
 
         public PlayerSaveState State { get; private set; } = new PlayerSaveState();
@@ -110,12 +114,7 @@ namespace JiangeTD
                     State.unlockedShuGenerals.Add(id);
             }
 
-            if (State.selectedShuGenerals.Count == 0)
-            {
-                State.selectedShuGenerals.Add("shu_guanyu");
-                State.selectedShuGenerals.Add("shu_zhangfei");
-                State.selectedShuGenerals.Add("shu_zhugeliang");
-            }
+            // Top 3 deployment slots default to EMPTY ("", "", "") so players drag/click generals into slots!
             while (State.selectedShuGenerals.Count < 3)
             {
                 State.selectedShuGenerals.Add("");
@@ -124,8 +123,12 @@ namespace JiangeTD
             {
                 State.selectedShuGenerals.RemoveAt(State.selectedShuGenerals.Count - 1);
             }
-            State.currentLevel = Mathf.Clamp(State.currentLevel, 1, 3);
             State.maxUnlockedLevel = Mathf.Clamp(State.maxUnlockedLevel, 1, 3);
+            State.currentLevel = Mathf.Clamp(State.currentLevel, 1, State.maxUnlockedLevel);
+            State.consecutiveDefeats = Mathf.Max(0, State.consecutiveDefeats);
+            if (State.keyBindings.skill1Key == KeyCode.None) State.keyBindings.skill1Key = KeyCode.Q;
+            if (State.keyBindings.skill2Key == KeyCode.None) State.keyBindings.skill2Key = KeyCode.W;
+            if (State.keyBindings.skill3Key == KeyCode.None) State.keyBindings.skill3Key = KeyCode.E;
         }
 
         public bool AssignShuGeneralToSlot(int slotIndex, string generalId)
@@ -145,21 +148,48 @@ namespace JiangeTD
             return true;
         }
 
+        public bool SwapShuGeneralSlots(int slotA, int slotB)
+        {
+            if (slotA < 0 || slotA >= 3 || slotB < 0 || slotB >= 3 || slotA == slotB) return false;
+            EnsureDefaultGenerals();
+            string tmp = State.selectedShuGenerals[slotA];
+            State.selectedShuGenerals[slotA] = State.selectedShuGenerals[slotB];
+            State.selectedShuGenerals[slotB] = tmp;
+            Save();
+            return true;
+        }
+
         public bool ClearShuGeneralSlot(int slotIndex)
         {
             if (slotIndex < 0 || slotIndex >= 3) return false;
             EnsureDefaultGenerals();
             if (string.IsNullOrEmpty(State.selectedShuGenerals[slotIndex])) return false;
 
-            // Keep at least 1 general deployed
-            int nonEmptyCount = 0;
-            foreach (var g in State.selectedShuGenerals)
-                if (!string.IsNullOrEmpty(g)) nonEmptyCount++;
-            if (nonEmptyCount <= 1) return false;
-
             State.selectedShuGenerals[slotIndex] = "";
             Save();
             return true;
+        }
+
+        public int GetDeployedGeneralCount()
+        {
+            EnsureDefaultGenerals();
+            int count = 0;
+            foreach (var g in State.selectedShuGenerals)
+                if (!string.IsNullOrEmpty(g)) count++;
+            return count;
+        }
+
+        public int RecordDefeat()
+        {
+            State.consecutiveDefeats++;
+            Save();
+            return State.consecutiveDefeats;
+        }
+
+        public void ResetConsecutiveDefeats()
+        {
+            State.consecutiveDefeats = 0;
+            Save();
         }
 
         public void Save()
@@ -201,8 +231,14 @@ namespace JiangeTD
         public float GetDefenseUpgradeMultiplier() => 1.0f + 0.08f * State.defenseUpgradeLevel;
         public float GetHealthUpgradeMultiplier() => 1.0f + 0.10f * State.healthUpgradeLevel;
 
+        public bool IsAttackMaxed => State.attackUpgradeLevel >= MaxStatUpgradeLevel;
+        public bool IsDefenseMaxed => State.defenseUpgradeLevel >= MaxStatUpgradeLevel;
+        public bool IsHealthMaxed => State.healthUpgradeLevel >= MaxStatUpgradeLevel;
+        public bool IsExtraArmyMaxed => State.extraArmyCountLevel >= MaxExtraArmyLevel;
+
         public bool TryUpgradeAttack()
         {
+            if (IsAttackMaxed) return false;
             GetAttackUpgradeCost(out int w, out int i);
             if (State.wood < w || State.iron < i) return false;
             State.wood -= w;
@@ -214,6 +250,7 @@ namespace JiangeTD
 
         public bool TryUpgradeDefense()
         {
+            if (IsDefenseMaxed) return false;
             GetDefenseUpgradeCost(out int w, out int i);
             if (State.wood < w || State.iron < i) return false;
             State.wood -= w;
@@ -225,6 +262,7 @@ namespace JiangeTD
 
         public bool TryUpgradeHealth()
         {
+            if (IsHealthMaxed) return false;
             GetHealthUpgradeCost(out int w, out int i);
             if (State.wood < w || State.iron < i) return false;
             State.wood -= w;
@@ -236,7 +274,7 @@ namespace JiangeTD
 
         public bool TryExpandArmyCount()
         {
-            if (State.extraArmyCountLevel >= 6) return false;
+            if (IsExtraArmyMaxed) return false;
             int cost = GetExpandArmyGoldCost();
             if (State.gold < cost) return false;
             State.gold -= cost;
@@ -266,18 +304,23 @@ namespace JiangeTD
         public bool ToggleSelectShuGeneral(string generalId)
         {
             if (!IsGeneralUnlocked(generalId)) return false;
-            if (State.selectedShuGenerals.Contains(generalId))
+            EnsureDefaultGenerals();
+            int existingIdx = State.selectedShuGenerals.IndexOf(generalId);
+            if (existingIdx >= 0)
             {
-                if (State.selectedShuGenerals.Count <= 1) return false; // Keep at least 1
-                State.selectedShuGenerals.Remove(generalId);
+                State.selectedShuGenerals[existingIdx] = "";
                 Save();
                 return true;
             }
-            if (State.selectedShuGenerals.Count >= 3)
+            int emptyIdx = State.selectedShuGenerals.IndexOf("");
+            if (emptyIdx >= 0)
             {
-                State.selectedShuGenerals.RemoveAt(0);
+                State.selectedShuGenerals[emptyIdx] = generalId;
             }
-            State.selectedShuGenerals.Add(generalId);
+            else
+            {
+                State.selectedShuGenerals[0] = generalId;
+            }
             Save();
             return true;
         }
@@ -296,6 +339,7 @@ namespace JiangeTD
             State.wood += reward.wood;
             State.iron += reward.iron;
             State.gold += reward.gold;
+            State.consecutiveDefeats = 0;
             if (level >= State.maxUnlockedLevel && level < 3)
             {
                 State.maxUnlockedLevel = level + 1;

@@ -18,6 +18,7 @@ namespace JiangeTD
         private Transform _doorL;
         private Transform _doorR;
         private readonly List<Transform> _debrisChunks = new List<Transform>();
+        private readonly List<Transform> _gateBarricades = new List<Transform>();
 
         private Transform _hpBarRoot;
         private Transform _hpFillBar;
@@ -40,6 +41,7 @@ namespace JiangeTD
         {
             if (_visualRoot != null) Destroy(_visualRoot.gameObject);
             _debrisChunks.Clear();
+            _gateBarricades.Clear();
             _doorL = null;
             _doorR = null;
 
@@ -72,6 +74,39 @@ namespace JiangeTD
                 fallback.transform.localScale = new Vector3(2.8f, 5.5f, 5.6f);
                 fallback.transform.localPosition = new Vector3(0f, 2.75f, 0f);
                 _visualRoot = fallback.transform;
+            }
+
+            SpawnGateFrontBarricades();
+        }
+
+        /// <summary>
+        /// Places cheval-de-frise barricades (拒马) beneath the central city gate approach;
+        /// they shudder on battering ram hits and shatter outward when the gate collapses.
+        /// </summary>
+        private void SpawnGateFrontBarricades()
+        {
+            var jumaPrefab = Resources.Load<GameObject>("Models/Prop_Barricade_Juma");
+            if (jumaPrefab == null || _visualRoot == null) return;
+
+            (Vector3 localPos, float yaw, float scale)[] placements =
+            {
+                (new Vector3(-2.35f, 0f,  1.65f),  16f, 0.92f),
+                (new Vector3(-2.35f, 0f, -1.65f), -16f, 0.92f),
+                (new Vector3(-2.65f, 0f,  3.55f),  10f, 1.05f),
+                (new Vector3(-2.65f, 0f, -3.55f), -10f, 1.05f),
+            };
+
+            for (int i = 0; i < placements.Length; i++)
+            {
+                var p = placements[i];
+                var b = Instantiate(jumaPrefab, _visualRoot);
+                b.name = $"CityGate_BarricadeJuma_{i}";
+                b.transform.localPosition = p.localPos;
+                b.transform.localRotation = Quaternion.Euler(0f, p.yaw, 0f);
+                b.transform.localScale = Vector3.one * p.scale;
+                BattleManager.ApplyHdTexturesToHierarchy(b);
+                SnapHierarchyBottomToGround(b.transform, transform.position.y);
+                _gateBarricades.Add(b.transform);
             }
         }
 
@@ -160,7 +195,9 @@ namespace JiangeTD
             CurrentHp = Mathf.Max(0f, CurrentHp - CombatRules.SiegeRamGateHitDamage);
             UpdateHealthBarVisual();
 
-            AudioManager.Instance?.PlayRamHit();
+            AudioManager.Instance?.PlayRamHit(transform.position);
+            BattleVfxAndCameraController.Instance?.TriggerMicroShake(0.20f, 0.30f);
+            BattleVfxAndCameraController.Instance?.SpawnGateRamImpactVfx(transform.position);
             BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
                 transform.position + new Vector3(-1.2f, 4.5f, 0f),
                 $"-{(int)CombatRules.SiegeRamGateHitDamage}",
@@ -176,6 +213,43 @@ namespace JiangeTD
             else
             {
                 StartCoroutine(AnimateDoorImpactShudder());
+            }
+        }
+
+        /// <summary>
+        /// Regular Wei combat units also chip away at the City Gate (much less damage than Siege Ram's 2,000!).
+        /// </summary>
+        public void ApplyTroopGateDamage(float damage, Vector3 attackerPos, bool isRanged)
+        {
+            if (IsBreached || damage <= 0f) return;
+
+            float dmg = Mathf.Max(5f, damage);
+            CurrentHp = Mathf.Max(0f, CurrentHp - dmg);
+            UpdateHealthBarVisual();
+
+            Vector3 hitPos = transform.position + new Vector3(-1.1f, isRanged ? 2.6f : 1.5f, Mathf.Clamp(attackerPos.z * 0.4f, -1.6f, 1.6f));
+            if (isRanged)
+            {
+                BattleVfxAndCameraController.Instance?.SpawnArrowProjectile(attackerPos + Vector3.up * 1.25f, hitPos, new Color(0.75f, 0.85f, 1.0f));
+                AudioManager.Instance?.PlayArrowShot(attackerPos);
+            }
+            else
+            {
+                BattleVfxAndCameraController.Instance?.SpawnMeleeImpactVfx(hitPos, false, new Color(1.0f, 0.78f, 0.35f));
+                AudioManager.Instance?.PlayMeleeClash(hitPos);
+            }
+
+            BattleVfxAndCameraController.Instance?.SpawnFloatingCallout(
+                hitPos + Vector3.up * 1.2f,
+                $"-{Mathf.RoundToInt(dmg)}",
+                new Color(1f, 0.72f, 0.35f),
+                0.75f,
+                0.10f
+            );
+
+            if (CurrentHp <= 0.01f)
+            {
+                TriggerGateBreach();
             }
         }
 
@@ -230,7 +304,7 @@ namespace JiangeTD
 
         private IEnumerator AnimateGateCollapseAndDebris()
         {
-            // Smash double doors inward onto ground & scatter 8 debris blocks
+            // Smash double doors inward onto ground, blast center barricades aside & scatter debris blocks
             var velocities = new List<Vector3>();
             foreach (var chunk in _debrisChunks)
             {
@@ -241,6 +315,15 @@ namespace JiangeTD
                     UnityEngine.Random.Range(3.5f, 7.5f),
                     UnityEngine.Random.Range(-3.5f, 3.5f)
                 ));
+            }
+
+            // First 2 barricades sit directly in the doorway flanks: kick them outward so charging Wei troops burst through!
+            var barricadeVels = new List<Vector3>();
+            int centerBarricadeCount = Mathf.Min(2, _gateBarricades.Count);
+            for (int b = 0; b < centerBarricadeCount; b++)
+            {
+                float zSign = (b % 2 == 0) ? 1f : -1f;
+                barricadeVels.Add(new Vector3(UnityEngine.Random.Range(1.8f, 3.8f), UnityEngine.Random.Range(2.4f, 4.2f), zSign * UnityEngine.Random.Range(3.5f, 5.2f)));
             }
 
             float dur = 1.35f;
@@ -259,6 +342,25 @@ namespace JiangeTD
                 {
                     _doorR.localRotation = Quaternion.Euler(0f, 85f * p, 78f * p);
                     if (p >= 1f) _doorR.gameObject.SetActive(false);
+                }
+
+                for (int b = 0; b < centerBarricadeCount; b++)
+                {
+                    var bar = _gateBarricades[b];
+                    if (bar == null) continue;
+                    Vector3 bv = barricadeVels[b];
+                    bv.y -= 13.5f * dt;
+                    barricadeVels[b] = bv;
+                    bar.position += bv * dt;
+                    if (bar.position.y < transform.position.y + 0.12f)
+                    {
+                        bar.position = new Vector3(bar.position.x, transform.position.y + 0.12f, bar.position.z);
+                        barricadeVels[b] = new Vector3(bv.x * 0.35f, 0f, bv.z * 0.35f);
+                    }
+                    else
+                    {
+                        bar.Rotate(85f * dt, 110f * dt, 65f * dt);
+                    }
                 }
 
                 for (int i = 0; i < _debrisChunks.Count && i < velocities.Count; i++)

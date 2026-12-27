@@ -1,0 +1,94 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>{{{ PRODUCT_NAME }}} — Unity 3D WebGL</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      width: 100%; height: 100%; overflow: hidden;
+      background: radial-gradient(circle at top, #281e14 0%, #0d0c10 75%);
+      color: #f3e6cc;
+      font-family: "Microsoft YaHei", "PingFang SC", system-ui, sans-serif;
+    }
+    #topbar {
+      position: fixed; top: 0; left: 0; right: 0; height: 42px; z-index: 20;
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 0 16px;
+      background: rgba(14, 15, 22, 0.9);
+      border-bottom: 1px solid rgba(212, 175, 55, 0.5);
+    }
+    #topbar h1 { font-size: 15px; color: #f0d078; letter-spacing: 1px; }
+    .nav-btn {
+      padding: 5px 12px; border-radius: 5px; cursor: pointer; text-decoration: none;
+      font-size: 13px; color: #f6e7c4; border: 1px solid #c9a145;
+      background: linear-gradient(180deg, #4b3822, #2b2013);
+    }
+    .nav-btn:hover { background: linear-gradient(180deg, #684d2c, #3d2c19); }
+    #unity-container {
+      position: fixed; top: 42px; left: 0; right: 0; bottom: 0;
+      display: flex; align-items: center; justify-content: center;
+    }
+    #unity-canvas {
+      width: 100%; height: 100%; background: #141218; display: block;
+    }
+    #loading-overlay {
+      position: absolute; inset: 0; display: flex; flex-direction: column;
+      align-items: center; justify-content: center; gap: 16px;
+      background: rgba(12, 11, 16, 0.92); z-index: 10;
+    }
+    #progress-track {
+      width: min(420px, 80vw); height: 14px; border-radius: 7px;
+      background: #23202a; border: 1px solid #c9a145; overflow: hidden;
+    }
+    #progress-fill {
+      width: 0%; height: 100%;
+      background: linear-gradient(90deg, #9c2b21, #e8bd53);
+      transition: width 0.15s ease;
+    }
+  </style>
+</head>
+<body>
+  <div id="topbar">
+    <h1>⚔️ 剑阁风云：三国战略塔防 (Unity 3D WebGL)</h1>
+    <div style="display:flex;gap:8px;">
+      <a class="nav-btn" href="../index.html">← 返回轻量网页版</a>
+      <button class="nav-btn" id="fs-btn">⛶ 全屏</button>
+    </div>
+  </div>
+  <div id="unity-container">
+    <canvas id="unity-canvas" tabindex="-1"></canvas>
+    <div id="loading-overlay">
+      <div style="font-size:20px;font-weight:700;color:#f2d178;">正在加载剑阁 3D 战场...</div>
+      <div id="progress-track"><div id="progress-fill"></div></div>
+      <div id="loading-text" style="font-size:13px;color:#c9bda3;">0%</div>
+    </div>
+  </div>
+  <script src="Build/{{{ LOADER_FILENAME }}}"></script>
+  <script>
+    const canvas = document.querySelector("#unity-canvas");
+    const overlay = document.querySelector("#loading-overlay");
+    const fill = document.querySelector("#progress-fill");
+    const text = document.querySelector("#loading-text");
+    createUnityInstance(canvas, {
+      dataUrl: "Build/{{{ DATA_FILENAME }}}",
+      frameworkUrl: "Build/{{{ FRAMEWORK_FILENAME }}}",
+      codeUrl: "Build/{{{ CODE_FILENAME }}}",
+      streamingAssetsUrl: "StreamingAssets",
+      companyName: "{{{ COMPANY_NAME }}}",
+      productName: "{{{ PRODUCT_NAME }}}",
+      productVersion: "{{{ PRODUCT_VERSION }}}"
+    }, (progress) => {
+      const pct = Math.round(progress * 100);
+      fill.style.width = pct + "%";
+      text.textContent = pct + "%";
+    }).then((unityInstance) => {
+      overlay.style.display = "none";
+      document.querySelector("#fs-btn").onclick = () => unityInstance.SetFullscreen(1);
+    }).catch((err) => {
+      text.textContent = "加载失败: " + err;
+    });
+  </script>
+</body>
+</html>

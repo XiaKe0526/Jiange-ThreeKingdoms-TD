@@ -47,6 +47,12 @@ namespace JiangeTD
         private Transform _ramLog;
         private readonly List<Transform> _wheels = new List<Transform>();
         private Transform _attachedFlag;
+        private float _baseVisualLocalY;
+        private readonly List<Renderer> _bodyRenderers = new List<Renderer>();
+        private readonly List<Color> _bodyBaseColors = new List<Color>();
+        private Coroutine _hitFeedbackCoroutine;
+        private Coroutine _skillPoseCoroutine;
+        private bool _isDying;
 
         private Transform _hpBarRoot;
         private Transform _hpFillPivot;
@@ -117,6 +123,11 @@ namespace JiangeTD
         private void Build3DModelAndFactionFlag()
         {
             if (_visualRoot != null) Destroy(_visualRoot.gameObject);
+            _wheels.Clear();
+            _bodyRenderers.Clear();
+            _bodyBaseColors.Clear();
+            _weaponArm = null;
+            _ramLog = null;
 
             string modelRes = GetModelResourcePath(Type);
             var prefab = Resources.Load<GameObject>(modelRes);
@@ -133,14 +144,23 @@ namespace JiangeTD
                 // Tint faction cloth / accents subtly so Wei (Dark Navy/Blue-Steel) & Shu (Crimson/Emerald-Gold) read crystal-clear
                 ApplyFactionAccentTint(_visualRoot, UnitFaction);
 
-                // Strictly snap bottom of mesh to GroundElevationY -> ZERO terrain clipping!
+                // Strictly snap bottom of mesh to GroundElevationY once and cache local Y -> ZERO per-frame bounds cost!
                 CityGateController.SnapHierarchyBottomToGround(_visualRoot, transform.position.y);
+                _baseVisualLocalY = _visualRoot.localPosition.y;
 
                 foreach (var t in _visualRoot.GetComponentsInChildren<Transform>(true))
                 {
                     if (t.name.Contains("WeaponArm")) _weaponArm = t;
                     else if (t.name.Contains("RamLog")) _ramLog = t;
                     else if (t.name.StartsWith("Wheel_")) _wheels.Add(t);
+                }
+
+                // Cache body renderers & base colors for fast hit-flash feedback (strictly excluding HP bar!)
+                foreach (var r in _visualRoot.GetComponentsInChildren<Renderer>(true))
+                {
+                    if (r == null || r.sharedMaterial == null) continue;
+                    _bodyRenderers.Add(r);
+                    _bodyBaseColors.Add(r.material.HasProperty("_Color") ? r.material.color : Color.white);
                 }
             }
             else
@@ -150,6 +170,7 @@ namespace JiangeTD
                 fallback.transform.SetParent(transform, false);
                 fallback.transform.localPosition = new Vector3(0f, 0.9f, 0f);
                 _visualRoot = fallback.transform;
+                _baseVisualLocalY = _visualRoot.localPosition.y;
             }
 
             // Attach Faction Battle Flag ("双方军队都需要有旗帜")!
@@ -431,8 +452,9 @@ namespace JiangeTD
                 float freq = (Type == UnitType.Cavalry || Type == UnitType.General) ? 13f : 9.5f;
                 float bob = Mathf.Abs(Mathf.Sin(Time.time * freq + _animPhase)) * 0.05f;
                 Vector3 lp = _visualRoot.localPosition;
-                // Preserve base ground snap offset while adding subtle positive stride bounce (never negative -> zero ground clip!)
-                CityGateController.SnapHierarchyBottomToGround(_visualRoot, GroundElevationY + bob);
+                // Use cached base ground snap Y + positive stride bounce (zero ground clip, zero per-frame Renderer scan!)
+                lp.y = _baseVisualLocalY + bob;
+                _visualRoot.localPosition = lp;
             }
         }
 
@@ -478,6 +500,11 @@ namespace JiangeTD
 
         public void ReceiveDirectDamage(float finalDamage)
         {
+            ReceiveDirectDamage(finalDamage, Vector3.zero, false);
+        }
+
+        public void ReceiveDirectDamage(float finalDamage, Vector3 hitDirection, bool isHeavyHit)
+        {
             if (IsDead) return;
             float dmg = Mathf.Max(1f, finalDamage);
             CurrentHp = Mathf.Max(0f, CurrentHp - dmg);
@@ -486,8 +513,92 @@ namespace JiangeTD
             if (CurrentHp <= 0.001f)
             {
                 CurrentHp = 0f;
+                TriggerDeathSequence();
+                return;
+            }
+
+            if (gameObject.activeInHierarchy)
+            {
+                if (_hitFeedbackCoroutine != null) StopCoroutine(_hitFeedbackCoroutine);
+                _hitFeedbackCoroutine = StartCoroutine(PlayHitFlashAndRecoil(hitDirection, isHeavyHit));
+            }
+        }
+
+        private void TriggerDeathSequence()
+        {
+            if (_isDying) return;
+            _isDying = true;
+            if (_hpBarRoot != null) _hpBarRoot.gameObject.SetActive(false);
+
+            BattleVfxAndCameraController.Instance?.SpawnDeathDustVfx(transform.position);
+
+            if (gameObject.activeInHierarchy && Time.timeScale <= 3.0f)
+            {
+                if (_hitFeedbackCoroutine != null) StopCoroutine(_hitFeedbackCoroutine);
+                RestoreBodyColors();
+                StartCoroutine(PlayDeathCollapse());
+            }
+            else
+            {
                 gameObject.SetActive(false);
             }
+        }
+
+        private void RestoreBodyColors()
+        {
+            for (int i = 0; i < _bodyRenderers.Count && i < _bodyBaseColors.Count; i++)
+            {
+                var r = _bodyRenderers[i];
+                if (r != null && r.material != null && r.material.HasProperty("_Color"))
+                    r.material.color = _bodyBaseColors[i];
+            }
+        }
+
+        private IEnumerator PlayHitFlashAndRecoil(Vector3 hitDir, bool isHeavyHit)
+        {
+            Color flashCol = isHeavyHit ? new Color(1.0f, 0.72f, 0.42f, 1f) : new Color(1.0f, 0.92f, 0.84f, 1f);
+            float flashWeight = isHeavyHit ? 0.72f : 0.52f;
+            for (int i = 0; i < _bodyRenderers.Count && i < _bodyBaseColors.Count; i++)
+            {
+                var r = _bodyRenderers[i];
+                if (r != null && r.material != null && r.material.HasProperty("_Color"))
+                    r.material.color = Color.Lerp(_bodyBaseColors[i], flashCol, flashWeight);
+            }
+
+            // Subtle recoil tilt on visual root (never lowers Y below ground snap!)
+            float dur = isHeavyHit ? 0.11f : 0.08f;
+            float tiltMag = isHeavyHit ? 11.5f : 6.5f;
+            float t = 0f;
+            while (t < dur && _visualRoot != null && !_isDying)
+            {
+                t += Time.deltaTime;
+                float p = Mathf.Clamp01(t / dur);
+                float wave = Mathf.Sin(p * Mathf.PI);
+                _visualRoot.localRotation = Quaternion.Euler(0f, 0f, -tiltMag * wave);
+                yield return null;
+            }
+
+            if (_visualRoot != null && !_isDying)
+                _visualRoot.localRotation = Quaternion.identity;
+            RestoreBodyColors();
+            _hitFeedbackCoroutine = null;
+        }
+
+        private IEnumerator PlayDeathCollapse()
+        {
+            float dur = 0.32f;
+            float t = 0f;
+            Vector3 startScale = _visualRoot != null ? _visualRoot.localScale : Vector3.one;
+            while (t < dur && _visualRoot != null)
+            {
+                t += Time.deltaTime;
+                float p = Mathf.Clamp01(t / dur);
+                float ease = p * p;
+                _visualRoot.localRotation = Quaternion.Euler(0f, 0f, -82f * ease);
+                _visualRoot.localScale = Vector3.Lerp(startScale, startScale * 0.25f, p);
+                yield return null;
+            }
+            gameObject.SetActive(false);
         }
 
         public void FaceTowardWorldPoint(Vector3 targetPos)
@@ -498,6 +609,34 @@ namespace JiangeTD
             {
                 float yaw = Mathf.Atan2(-diff.z, diff.x) * Mathf.Rad2Deg;
                 transform.rotation = Quaternion.Euler(0f, yaw, 0f);
+            }
+        }
+
+        public void PlayCampMarchOutEmerge()
+        {
+            if (IsDead || !gameObject.activeInHierarchy || Time.timeScale > 3.0f) return;
+            StartCoroutine(AnimateCampMarchOutEmerge());
+        }
+
+        private IEnumerator AnimateCampMarchOutEmerge()
+        {
+            if (_visualRoot == null) yield break;
+            float dur = 0.42f;
+            float t = 0f;
+            while (t < dur && _visualRoot != null && !_isDying)
+            {
+                t += Time.deltaTime;
+                float p = Mathf.Clamp01(t / dur);
+                float ease = 1f - (1f - p) * (1f - p);
+                float s = Mathf.Lerp(0.55f, 1.0f, ease);
+                _visualRoot.localScale = Vector3.one * s;
+                yield return null;
+            }
+            if (_visualRoot != null && !_isDying)
+            {
+                _visualRoot.localScale = Vector3.one;
+                CityGateController.SnapHierarchyBottomToGround(_visualRoot, GroundElevationY);
+                _baseVisualLocalY = _visualRoot.localPosition.y;
             }
         }
 
@@ -516,7 +655,132 @@ namespace JiangeTD
             }
             transform.localScale = targetScale;
             if (_visualRoot != null)
+            {
                 CityGateController.SnapHierarchyBottomToGround(_visualRoot, GroundElevationY);
+                _baseVisualLocalY = _visualRoot.localPosition.y;
+            }
+        }
+
+        public void PlayGeneralSkillPose(GeneralDefinition def)
+        {
+            if (def == null || IsDead || !gameObject.activeInHierarchy) return;
+            if (_skillPoseCoroutine != null) StopCoroutine(_skillPoseCoroutine);
+            _skillPoseCoroutine = StartCoroutine(AnimateGeneralSkillPose(def));
+        }
+
+        private IEnumerator AnimateGeneralSkillPose(GeneralDefinition def)
+        {
+            // Extended ~1.35s heroic 3D casting choreography matching the 2D skill slot animation!
+            bool isBow = def.skillPattern == ActiveSkillPattern.SnipeHeavyTarget;
+            bool isSpear = def.skillPattern == ActiveSkillPattern.SevenPierces || def.skillPattern == ActiveSkillPattern.CavalryStampede;
+            bool isRoarOrFan = def.skillPattern == ActiveSkillPattern.ThunderRoarStun
+                            || def.skillPattern == ActiveSkillPattern.RedCliffsFirestorm
+                            || def.skillPattern == ActiveSkillPattern.TacticalDrain
+                            || def.skillPattern == ActiveSkillPattern.RallyAndHeal;
+
+            Vector3 baseScale = Vector3.one;
+            if (isBow)
+            {
+                // Draw Bow & Shoot: pull back & aim upward for 0.50s, then snap release!
+                float t = 0f;
+                while (t < 0.50f && !_isDying)
+                {
+                    t += Time.deltaTime;
+                    float p = Mathf.Clamp01(t / 0.50f);
+                    if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, -22f * p, 42f * p);
+                    if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, 10f * p);
+                    transform.localScale = baseScale * (1f + 0.12f * p);
+                    yield return null;
+                }
+                // Release snap + recoil
+                t = 0f;
+                while (t < 0.35f && !_isDying)
+                {
+                    t += Time.deltaTime;
+                    float p = Mathf.Clamp01(t / 0.35f);
+                    if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, Mathf.Lerp(-22f, 18f, p), Mathf.Lerp(42f, -15f, p));
+                    if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(10f, -6f, p));
+                    transform.localScale = baseScale * Mathf.Lerp(1.12f, 1.0f, p);
+                    yield return null;
+                }
+            }
+            else if (isSpear)
+            {
+                // Rapid 5-thrust silver spear flurry!
+                for (int thrust = 0; thrust < 5 && !_isDying; thrust++)
+                {
+                    float t = 0f;
+                    while (t < 0.18f && !_isDying)
+                    {
+                        t += Time.deltaTime;
+                        float wave = Mathf.Sin((t / 0.18f) * Mathf.PI);
+                        float yawAlt = (thrust % 2 == 0 ? 18f : -18f) * wave;
+                        if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, yawAlt, -38f * wave);
+                        if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, -8f * wave);
+                        transform.localScale = baseScale * (1f + 0.10f * wave);
+                        yield return null;
+                    }
+                }
+            }
+            else if (isRoarOrFan)
+            {
+                // Heroic warhorse rear-up / fan sweep / thunder roar
+                float t = 0f;
+                while (t < 0.95f && !_isDying)
+                {
+                    t += Time.deltaTime;
+                    float p = Mathf.Clamp01(t / 0.95f);
+                    float wave = Mathf.Sin(p * Mathf.PI);
+                    if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, 14f * wave);
+                    if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, Mathf.Sin(p * Mathf.PI * 2f) * 52f, 55f * wave);
+                    transform.localScale = baseScale * (1f + 0.16f * wave);
+                    yield return null;
+                }
+            }
+            else
+            {
+                // Raise Sword / Crescent Blade overhead -> Hold glint -> Heavy Diagonal Cleave!
+                float t = 0f;
+                while (t < 0.45f && !_isDying)
+                {
+                    t += Time.deltaTime;
+                    float p = Mathf.Clamp01(t / 0.45f);
+                    float ease = 1f - (1f - p) * (1f - p);
+                    if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, -25f * ease, 76f * ease);
+                    if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, 12f * ease);
+                    transform.localScale = baseScale * (1f + 0.16f * ease);
+                    yield return null;
+                }
+                // Violent downward slash!
+                t = 0f;
+                while (t < 0.28f && !_isDying)
+                {
+                    t += Time.deltaTime;
+                    float p = Mathf.Clamp01(t / 0.28f);
+                    if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, Mathf.Lerp(-25f, 62f, p), Mathf.Lerp(76f, -65f, p));
+                    if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(12f, -10f, p));
+                    yield return null;
+                }
+                // Return smoothly
+                t = 0f;
+                while (t < 0.35f && !_isDying)
+                {
+                    t += Time.deltaTime;
+                    float p = Mathf.Clamp01(t / 0.35f);
+                    if (_weaponArm != null) _weaponArm.localRotation = Quaternion.Euler(0f, Mathf.Lerp(62f, 0f, p), Mathf.Lerp(-65f, 0f, p));
+                    if (_visualRoot != null) _visualRoot.localRotation = Quaternion.Euler(0f, 0f, Mathf.Lerp(-10f, 0f, p));
+                    transform.localScale = baseScale * Mathf.Lerp(1.16f, 1.0f, p);
+                    yield return null;
+                }
+            }
+
+            if (!_isDying)
+            {
+                if (_weaponArm != null) _weaponArm.localRotation = Quaternion.identity;
+                if (_visualRoot != null) _visualRoot.localRotation = Quaternion.identity;
+                transform.localScale = baseScale;
+            }
+            _skillPoseCoroutine = null;
         }
 
         private IEnumerator AnimateWeaponSwing()
